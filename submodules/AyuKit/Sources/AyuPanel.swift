@@ -38,6 +38,21 @@ public enum AyuPanel {
         launchers.object(forKey: journal)?.launch(source, appendDraft)
     }
 
+    @MainActor public static func attach(_ host: UIViewController, to parent: UIViewController) {
+        parent.addChild(host)
+        let overlay = host.view!
+        overlay.translatesAutoresizingMaskIntoConstraints = false
+        parent.view.addSubview(overlay)
+        // Keep the composer immediately above a docked keyboard, even during interactive dismissal.
+        NSLayoutConstraint.activate([
+            overlay.leadingAnchor.constraint(equalTo: parent.view.leadingAnchor),
+            overlay.trailingAnchor.constraint(equalTo: parent.view.trailingAnchor),
+            overlay.topAnchor.constraint(equalTo: parent.view.topAnchor),
+            overlay.bottomAnchor.constraint(equalTo: parent.view.keyboardLayoutGuide.topAnchor)
+        ])
+        host.didMove(toParent: parent)
+    }
+
     public static func make(journal: AyuJournal, source: AyuSource? = nil, appendDraft: ((String) -> Void)? = nil,
                             close: @escaping () -> Void = {}, target: @escaping Target = { _ in nil },
                             perform: Perform? = nil) -> UIViewController {

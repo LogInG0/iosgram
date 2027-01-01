@@ -29,7 +29,10 @@ struct AyuSettings: View {
                 ModelSettings(model: model)
                 Section {
                     OptionRow(.ghost, "Призрак для всех аккаунтов")
-                    if let account = journal.account { AccountPrivacyRow(account: account) }
+                    if let account = journal.account {
+                        OptionRow(.ghost, "Призрак для этого аккаунта", account: account)
+                        NavigationLink("Приватность этого аккаунта") { AccountPrivacySettings(account: account) }
+                    }
                     OptionRow(.noReads, "Не отмечать чат прочитанным")
                     OptionRow(.noStoriesRead, "Не отмечать просмотр историй")
                     OptionRow(.noOnline, "Не объявлять статус онлайн")
@@ -94,14 +97,27 @@ struct AyuSettings: View {
     }
 }
 
-private struct AccountPrivacyRow: View {
-    @AppStorage private var enabled: Bool
-    init(account: Int64) {
-        _enabled = AppStorage(wrappedValue: false, AyuFlag.accountGhostKey(account))
-    }
+private struct AccountPrivacySettings: View {
+    let account: Int64
+
     var body: some View {
-        Toggle("Призрак для этого аккаунта", isOn: $enabled)
-            .onChange(of: enabled) { _ in NotificationCenter.default.post(name: AyuFlag.changed, object: nil) }
+        Form {
+            Section {
+                OptionRow(.ghost, "Режим призрака", account: account)
+                OptionRow(.noReads, "Не отмечать чат прочитанным", account: account)
+                OptionRow(.noStoriesRead, "Не отмечать просмотр историй", account: account)
+                OptionRow(.noOnline, "Не объявлять статус онлайн", account: account)
+                OptionRow(.noTyping, "Скрыть набор текста и запись", account: account)
+                OptionRow(.noUpload, "Скрыть прогресс отправки", account: account)
+            } footer: {
+                Text("Эти настройки действуют только для текущего аккаунта. Общие ограничения и режим призрака продолжают действовать, даже если здесь выключить отдельный пункт.")
+            }
+            Section("Тихая отправка") {
+                OptionRow(.silent, "Всегда без звука", account: account)
+                OptionRow(.silentGhost, "Без звука в режиме призрака", account: account)
+            }
+        }
+        .navigationTitle("Этот аккаунт")
     }
 }
 
@@ -109,8 +125,8 @@ private struct OptionRow: View {
     @AppStorage private var enabled: Bool
     let label: String
     let changed: (Bool) -> Void
-    init(_ flag: AyuFlag, _ label: String, changed: @escaping (Bool) -> Void = { _ in }) {
-        _enabled = AppStorage(wrappedValue: false, flag.key)
+    init(_ flag: AyuFlag, _ label: String, account: Int64? = nil, changed: @escaping (Bool) -> Void = { _ in }) {
+        _enabled = AppStorage(wrappedValue: false, account.map { flag.accountKey($0) } ?? flag.key)
         self.label = label
         self.changed = changed
     }

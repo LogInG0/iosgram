@@ -30,7 +30,11 @@ struct HostView: UIViewControllerRepresentable {
         let message = AyuSource(key: .init(peer: 5, id: 21, global: true),
                                 text: "Встречаемся в пятницу? Уточни, пожалуйста, во сколько.",
                                 timestamp: 1778429980, account: journal.account)
-        return AyuPanel.make(journal: journal, source: CommandLine.arguments.contains("--message") ? message : nil)
+        let parent = UIViewController()
+        parent.view.backgroundColor = .systemBackground
+        let host = AyuPanel.make(journal: journal, source: CommandLine.arguments.contains("--message") ? message : nil)
+        AyuPanel.attach(host, to: parent)
+        return parent
     }
 
     func updateUIViewController(_ controller: UIViewController, context: Context) {}
