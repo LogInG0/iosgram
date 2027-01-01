@@ -1378,7 +1378,7 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
                 if let chat = interfaceInteraction.chatController() as? ChatControllerImpl {
                     chat.presentAyuAssistant(source: source)
                 } else {
-                    context.sharedContext.applicationBindings.presentNativeController(AyuPanel.make(journal: context.account.ayuJournal, source: source))
+                    AyuPanel.open(journal: context.account.ayuJournal, source: source)
                 }
             })))
         }

@@ -28,7 +28,6 @@ mkdir -p "$app"
     -emit-module-path "$work/TelegramCore.swiftmodule" -o "$work/libTelegramCore.a"
 "${ios[@]}" -I "$work" -L "$work" -lTelegramCore -parse-as-library \
     submodules/AyuKit/Sources/*.swift tools/ayu/SimulatorHost.swift -o "$app/Panel"
-cp submodules/TelegramUI/Images.xcassets/AyuAssistantPortrait.imageset/Portrait.png "$app/AyuAssistantPortrait.png"
 python3 - "$app/Info.plist" <<'PY'
 import plistlib,sys
 with open(sys.argv[1],"wb") as file:

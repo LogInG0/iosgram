@@ -4,15 +4,13 @@ import SwiftUI
 struct AssistantPrompts: View {
     let source: String
     let choose: (String) -> Void
-    private let accent = Color(red: 0.96, green: 0.61, blue: 0.78)
-
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             if source.isEmpty {
-                Text("Чем помочь?").font(.title2).bold().foregroundColor(.white)
+                Text("Чем помочь?").font(.title2).bold()
                 Text("Выбери действие и добавь текст. Я не вижу другие чаты.")
                     .font(.subheadline)
-                    .foregroundColor(Color(red: 0.78, green: 0.74, blue: 0.84))
+                    .foregroundColor(.secondary)
             }
             HStack(spacing: 8) {
                 action("Ответить", "Предложи ответ на сообщение")
@@ -31,10 +29,7 @@ struct AssistantPrompts: View {
         }) {
             Text(label)
                 .font(.subheadline)
-                .foregroundColor(accent)
-                .frame(maxWidth: .infinity, minHeight: 44)
-                .background(Color(red: 0.20, green: 0.15, blue: 0.26))
-                .cornerRadius(14)
-        }
+                .frame(maxWidth: .infinity)
+        }.buttonStyle(.bordered).controlSize(.large)
     }
 }

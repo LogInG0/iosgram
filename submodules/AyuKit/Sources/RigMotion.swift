@@ -35,3 +35,37 @@ struct RigMotion {
         brow += ((thinking ? 0.48 : tap * 0.7) - brow) * delta * 7
     }
 }
+
+extension RigMotion {
+    /// Face joints are direct children of Head. Signed offsets are in model space.
+    func faceOffset(_ joint: String) -> (y: Double, z: Double) {
+        switch joint {
+        case "fsblinkdown": return (-0.05 * blink, 0)
+        case "fsblinkup": return (0.05 * blink, 0)
+        case "fsblinkback": return (0, -0.03 * blink)
+        case "fsblinkfront": return (0, 0.03 * blink)
+        case "fsspeakdown": return (-0.03 * jaw, 0)
+        case "fsspeakup": return (0.03 * jaw, 0)
+        case "fsspeakfront": return (0, 0.03 * jaw)
+        case "fsbrowlift": return (0.02 * brow, 0)
+        default: return (0, 0)
+        }
+    }
+}
+
+/// Phase offsets let the head lead the body and the arm follow it.
+struct AssistantGesture {
+    let yaw: Double
+    let reach: Double
+    let press: Double
+
+    init(age: Double) {
+        func ease(_ t: Double) -> Double {
+            let v = min(1, max(0, t))
+            return v * v * (3 - 2 * v)
+        }
+        yaw = 2.85 * ease(age / 0.54)
+        reach = ease((age - 0.28) / 0.38)
+        press = ease((age - 0.64) / 0.15) * (1 - ease((age - 0.8) / 0.15))
+    }
+}

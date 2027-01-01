@@ -1,5 +1,6 @@
 import Foundation
 import SceneKit
+import simd
 import UIKit
 import SwiftUI
 import UniformTypeIdentifiers
@@ -41,6 +42,14 @@ final class LocalModel: ObservableObject {
                 node.removeAllAudioPlayers()
                 node.removeAllAnimations()
             }
+            let pivot = SCNNode()
+            pivot.name = "AssistantPivot"
+            pivot.position = SCNVector3((low.x + high.x) / 2, low.y, 0)
+            let contents = SCNNode()
+            contents.position = SCNVector3(-pivot.position.x, -pivot.position.y, 0)
+            for child in root.childNodes { contents.addChildNode(child) }
+            pivot.addChildNode(contents)
+            root.addChildNode(pivot)
             let camera = SCNNode()
             camera.camera = SCNCamera()
             camera.camera?.usesOrthographicProjection = true
@@ -87,7 +96,7 @@ struct ModelSettings: View {
             }
             if let issue = model.issue { Text(issue).foregroundColor(.orange) }
         } header: { Text("Локальная 3D-модель") } footer: {
-            Text("USDZ до 64 МБ. Для движений нужны именованные кости и морфы. Модель заменяет видео и видна всем аккаунтам на устройстве.")
+            Text("USDZ до 64 МБ. Для движений нужны именованные кости и морфы. Модель видна всем аккаунтам на устройстве.")
         }
         .fileImporter(isPresented: $model.importing, allowedContentTypes: [.usdz]) { result in
             if case let .success(url) = result { model.load(url, save: true) }
@@ -98,6 +107,11 @@ struct ModelSettings: View {
 /// Drives a rig provided by the user. Collect bindings once, then apply offsets relative to the bind pose.
 final class RigDriver: NSObject, SCNSceneRendererDelegate {
     private struct Input {
+        var acting = false
+        var turnTime: Double = 0
+        var listening = false
+        var composing = false
+        var reaction = 0
         var speaking = false
         var waiting = false
         var still = false
@@ -111,14 +125,38 @@ final class RigDriver: NSObject, SCNSceneRendererDelegate {
     private var input = Input()
     private var previous: Double = 0
     private var motion = RigMotion()
+    private var sliders: [(SCNNode, SCNVector3, String)] = []
+    private var unit: Float = 1
+    private weak var pivot: SCNNode?
+    private var initialCamera: (SCNVector3, Double)?
+    private var start: Double?
+    private var fullBody: Bool?
     private var bones: [(SCNNode, SCNVector3, String)] = []
     private var weights: [(SCNMorpher, Int, String, CGFloat)] = []
 
     init(scene: SCNScene) {
         super.init()
+        var nodes = [SCNNode]()
+        var seen = Set<ObjectIdentifier>()
         scene.rootNode.enumerateChildNodes { node, _ in
+            for candidate in [node] + (node.skinner?.bones ?? []) {
+                if seen.insert(ObjectIdentifier(candidate)).inserted { nodes.append(candidate) }
+            }
+        }
+        for node in nodes {
             let name = Self.key(node.name)
-            if ["head", "lefteye", "righteye", "eyel", "eyer", "hair", "hairl", "hairr", "jaw", "chest", "spine2"].contains(name) {
+            if name == "assistantpivot" { pivot = node }
+            if name == "assistantcamera", let camera = node.camera {
+                initialCamera = (node.position, camera.orthographicScale)
+            }
+            if name == "head" {
+                let len = simd_length(node.simdPosition)
+                if len > 0.00001 { unit = len / 0.035556 }
+            }
+            if name.hasPrefix("fsblink") || name.hasPrefix("fsspeak") || name == "fsbrowlift" {
+                sliders.append((node, node.position, name))
+            }
+            if ["head", "lefteye", "righteye", "eyel", "eyer", "hair", "hairl", "hairr", "jaw", "chest", "spine2", "upperarml", "upperarmr", "elbowl", "elbowr"].contains(name) || name.hasPrefix("hairstrand") || name.hasPrefix("tail2") {
                 self.bones.append((node, node.eulerAngles, name))
             }
             if let morpher = node.morpher {
@@ -136,8 +174,8 @@ final class RigDriver: NSObject, SCNSceneRendererDelegate {
         if bones.isEmpty && weights.isEmpty {
             return "Совместимые кости и морфы не найдены. Модель будет неподвижной."
         }
-        let jaw = bones.contains { $0.2 == "jaw" } || weights.contains { $0.2 == "jawopen" }
-        return "Костей — \(bones.count), морфов — \(weights.count). " +
+        let jaw = sliders.contains { $0.2 == "fsspeakdown" } || bones.contains { $0.2 == "jaw" } || weights.contains { $0.2 == "jawopen" }
+        return "Костей — \(bones.count + sliders.count), морфов — \(weights.count). " +
             (jaw ? "Движение губ доступно." : "Для движения губ нужен Jaw или JawOpen.")
     }
 
@@ -145,9 +183,28 @@ final class RigDriver: NSObject, SCNSceneRendererDelegate {
         (name ?? "").lowercased().replacingOccurrences(of: "mixamorig", with: "").filter { $0.isLetter || $0.isNumber }
     }
 
-    func set(speaking: Bool, waiting: Bool, still: Bool, word: Int) {
+    func frame(_ camera: SCNNode?, full: Bool) {
+        guard let (base, scale) = initialCamera, let camera, fullBody != full else { return }
+        fullBody = full
+        var position = base
+        if !full { position.y += Float(scale * 0.217) }
+        camera.position = position
+        camera.camera?.orthographicScale = scale * (full ? 1 : 0.54)
+    }
+
+    func set(speaking: Bool, waiting: Bool, still: Bool, word: Int, listening: Bool, composing: Bool, reaction: Int, acting: Bool) {
         lock.lock()
         defer { lock.unlock() }
+        if acting && !input.acting { input.turnTime = CACurrentMediaTime() }
+        input.acting = acting
+        input.listening = listening
+        input.composing = composing
+        if input.reaction != reaction {
+            input.reaction = reaction
+            input.tapTime = CACurrentMediaTime()
+            input.x = 0.33
+            input.y = 0.14
+        }
         input.speaking = speaking
         input.waiting = waiting
         input.still = still
@@ -172,15 +229,27 @@ final class RigDriver: NSObject, SCNSceneRendererDelegate {
         let current = input
         lock.unlock()
         let clock = CACurrentMediaTime()
-        let age = clock - current.tapTime
+        if start == nil { start = clock }
+        let elapsed = clock - (start ?? clock)
+        let age = min(elapsed, clock - current.tapTime)
         let strength = max(0, min(1, 2 - age))
         if current.still {
             motion = RigMotion()
         } else {
-            motion.update(time: time, dt: time - previous, lookX: current.x * strength, lookY: current.y * strength,
+            motion.update(time: time, dt: time - previous, lookX: current.x * strength + (current.listening ? 0.46 : 0), lookY: current.y * strength + (current.composing ? 0.59 : 0),
                           tapAge: age, wordAge: clock - current.wordTime, thinking: current.waiting, speaking: current.speaking)
         }
         previous = time
+        let gesture = AssistantGesture(age: current.acting && !current.still ? clock - current.turnTime : 0)
+        pivot?.eulerAngles.y = Float(gesture.yaw)
+        let wave = current.still ? 0 : max(0, 1 - age) * sin(min(age, 1) * Double.pi)
+        for (node, base, name) in sliders {
+            var position = base
+            let offset = motion.faceOffset(name)
+            position.y += unit * Float(offset.y)
+            position.z += unit * Float(offset.z)
+            node.position = position
+        }
         for (node, base, name) in bones {
             var angles = base
             switch name {
@@ -190,6 +259,22 @@ final class RigDriver: NSObject, SCNSceneRendererDelegate {
                 angles.z += Float(motion.headZ)
             case "hair", "hairl", "hairr": angles.z += Float(motion.hair)
             case "chest", "spine2": angles.x += Float(motion.shoulder)
+            case "upperarml", "upperarmr":
+                angles.z += Float((name == "upperarml" ? 1 : -1) * (motion.shoulder + 0.12 * wave))
+                if name == "upperarmr" {
+                    angles.x -= Float(gesture.reach * 0.60 + 0.16 * gesture.press)
+                    angles.z -= Float(gesture.reach * 0.44)
+                }
+            case "elbowl", "elbowr":
+                angles.x -= Float(0.52 * wave + motion.jaw * 0.09)
+                if name == "elbowr" { angles.x -= Float(0.38 * gesture.reach - 0.21 * gesture.press) }
+            case let strand where strand.hasPrefix("hairstrand"):
+                let delay = Double(strand.suffix(2)) ?? 0
+                angles.z += Float(motion.hair * 0.28)
+                if !current.still { angles.x += Float(0.012 * sin(time * 2.7 - delay * 0.32)) }
+            case let tail where tail.hasPrefix("tail2"):
+                let delay = (Double(tail.suffix(3)) ?? 287) - 287
+                if !current.still { angles.y += Float(0.11 * sin(time * 1.2 - delay * 0.28)) }
             case "jaw":
                 if !weights.contains(where: { $0.2 == "jawopen" }) { angles.x += Float(motion.jaw * 0.27) }
             default:
@@ -209,6 +294,8 @@ final class RigDriver: NSObject, SCNSceneRendererDelegate {
     }
 
     func reset() {
+        pivot?.eulerAngles.y = 0
+        for (node, base, _) in sliders { node.position = base }
         for (node, base, _) in bones { node.eulerAngles = base }
         for (morpher, index, _, base) in weights { morpher.setWeight(base, forTargetAt: index) }
     }
@@ -219,6 +306,11 @@ struct ModelView: UIViewRepresentable {
     let speaking: Bool
     let waiting: Bool
     let word: Int
+    let listening: Bool
+    let composing: Bool
+    let reaction: Int
+    let fullBody: Bool
+    let acting: Bool
     @Environment(\.accessibilityReduceMotion) private var still
     @Environment(\.scenePhase) private var phase
 
@@ -227,6 +319,8 @@ struct ModelView: UIViewRepresentable {
     func makeUIView(context: Context) -> SCNView {
         let view = SCNView(frame: .zero)
         view.backgroundColor = .clear
+        view.isOpaque = false
+        view.antialiasingMode = .multisampling2X
         view.scene = scene
         view.pointOfView = scene.rootNode.childNode(withName: "AssistantCamera", recursively: false)
         view.autoenablesDefaultLighting = true
@@ -237,7 +331,8 @@ struct ModelView: UIViewRepresentable {
     }
 
     func updateUIView(_ view: SCNView, context: Context) {
-        context.coordinator.set(speaking: speaking, waiting: waiting, still: still, word: word)
+        context.coordinator.frame(view.pointOfView, full: fullBody)
+        context.coordinator.set(speaking: speaking, waiting: waiting, still: still, word: word, listening: listening, composing: composing, reaction: reaction, acting: acting)
         view.isPlaying = phase == .active && !still
         view.setNeedsDisplay()
     }

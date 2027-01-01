@@ -464,35 +464,6 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
     
     var searchDisposable: MetaDisposable?
     
-    private var assistantButton: AyuAssistantButton?
-    private var assistantSettings: Disposable?
-
-    private func updateAssistantButton(_ layout: ContainerViewLayout) {
-        guard self.didAppear, case .standard(.default) = self.presentationInterfaceState.mode,
-              !self.isPreviewingMode, !AyuFlag.hideAssistant.enabled, !AyuFlag.streamer.enabled,
-              self.presentationInterfaceState.subject == nil, case let .peer(peerId) = self.chatLocation,
-              peerId.namespace != Namespaces.Peer.SecretChat else {
-            self.assistantButton?.removeFromSuperview()
-            self.assistantButton = nil
-            return
-        }
-        let button: AyuAssistantButton
-        if let current = self.assistantButton {
-            button = current
-        } else {
-            button = AyuAssistantButton(frame: CGRect(x: 0, y: 0, width: 60, height: 60))
-            button.addTarget(self, action: #selector(self.openAyuAssistant), for: .touchUpInside)
-            self.view.addSubview(button)
-            self.assistantButton = button
-        }
-        let safe = layout.safeInsets
-        button.position(size: layout.size, top: self.navigationLayout(layout: layout).navigationFrame.maxY, bottom: max(layout.inputHeight ?? 0, safe.bottom) + 70, side: max(safe.left, safe.right))
-    }
-
-    @objc private func openAyuAssistant() {
-        self.presentAyuAssistant(source: nil)
-    }
-
     func presentAyuAssistant(source: AyuSource?) {
         self.view.endEditing(true)
         var appendDraft: ((String) -> Void)?
@@ -505,8 +476,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
                 }
             }
         }
-        let controller = AyuPanel.make(journal: self.context.account.ayuJournal, source: source, appendDraft: appendDraft)
-        self.context.sharedContext.applicationBindings.presentNativeController(controller)
+        AyuPanel.open(journal: self.context.account.ayuJournal, source: source, appendDraft: appendDraft)
     }
 
     private var ayuConfirmingMedia = false
@@ -7099,7 +7069,6 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
         self.searchDisposable?.dispose()
         self.applicationInForegroundDisposable?.dispose()
         self.applicationInFocusDisposable?.dispose()
-        self.assistantSettings?.dispose()
         self.canReadHistoryDisposable?.dispose()
         self.networkStateDisposable?.dispose()
         self.shareStatusDisposable?.dispose()
@@ -7843,11 +7812,6 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
         self.context.account.viewTracker.updateMessageCounterContextShown(context: self.messageCounterContext, isShown: true)
         
         self.didAppear = true
-        self.assistantSettings?.dispose()
-        self.assistantSettings = (AyuFlag.changes |> deliverOnMainQueue).startStrict(next: { [weak self] _ in
-            if let self, let layout = self.validLayout { self.updateAssistantButton(layout) }
-        })
-        
         if self.companionEventsDisposable == nil {
             self.startCompanionEvents()
         }
@@ -8300,10 +8264,6 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
     
     override public func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
-        self.assistantSettings?.dispose()
-        self.assistantSettings = nil
-        self.assistantButton?.removeFromSuperview()
-        self.assistantButton = nil
         self.forwardSideListAppearance(.willDisappear, animated: animated)
 
         self.walletTransferAnimationsVisible = false
@@ -8523,7 +8483,6 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
         let chatLayout = self.sideListDockedChatLayout(layout)
         self.sideListAppliedChatLayout = chatLayout
         self.chatContainerLayoutUpdated(chatLayout, transition: transition)
-        if self.assistantSettings != nil { self.updateAssistantButton(chatLayout) }
     }
 
     private func chatContainerLayoutUpdated(_ layout: ContainerViewLayout, transition: ContainedViewLayoutTransition) {

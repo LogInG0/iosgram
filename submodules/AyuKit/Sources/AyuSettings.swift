@@ -4,7 +4,6 @@ import TelegramCore
 struct AyuSettings: View {
     let journal: AyuJournal
     @ObservedObject var model: LocalModel
-    @ObservedObject var clips: LocalClips
     @Binding var cloud: Bool
     @Binding var apiKey: String
     @Binding var autoRead: Bool
@@ -16,7 +15,7 @@ struct AyuSettings: View {
         NavigationView {
             Form {
                 Section {
-                    OptionRow(.hideAssistant, "Скрыть портрет в чатах")
+                    OptionRow(.hideAssistant, "Скрыть кнопку поверх Telegram")
                     Toggle("Использовать OpenAI", isOn: $cloud)
                     if cloud {
                         SecureField("API-ключ OpenAI", text: $apiKey)
@@ -28,7 +27,6 @@ struct AyuSettings: View {
                     Text(cloud ? "При отправке запрос и до трёх последних пар реплик уходят в OpenAI. API оплачивается отдельно. Ключ хранится только до закрытия Femme Soule. Смена режима очищает диалог." : "Нужны iOS 26, Apple Intelligence и поддерживаемый язык. Смена режима очищает диалог. Диалог Femme Soule не сохраняется.")
                 }
                 ModelSettings(model: model)
-                ClipSettings(clips: clips)
                 Section {
                     OptionRow(.ghost, "Режим призрака")
                     OptionRow(.noReads, "Не отмечать чат прочитанным")

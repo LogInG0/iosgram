@@ -125,3 +125,21 @@ for fps in [24, 30, 60, 120] {
     precondition(rig.jaw < 0.001)
 }
 print("PASS: skeleton motion and face weights at 24/30/60/120 fps")
+
+precondition(AssistantAction.parse("Открой настройки ТГ!") == .settings)
+precondition(AssistantAction.parse("Измени имя на Саша") == .firstName("Саша"))
+precondition(AssistantAction.parse("включи режим призрака") == .option("режим призрака", true))
+precondition(AssistantAction.parse("Объясни простыми словами\n«измени имя на Саша»") == nil)
+precondition(AssistantAction.parse("отправь всем") == nil)
+precondition(AssistantAction.parse("не открывай настройки") == nil)
+precondition(AssistantAction.about("тест").confirmation != nil)
+var face = RigMotion()
+face.blink = 1
+face.jaw = 1
+precondition(face.faceOffset("fsblinkup").y == 0.05 && face.faceOffset("fsspeakdown").y == -0.03)
+print("PASS: local commands, confirmations, face joint offsets")
+precondition(AssistantGesture(age: 0).yaw == 0)
+precondition(AssistantGesture(age: 0.55).yaw > 2.8 && AssistantGesture(age: 0.55).press == 0)
+precondition(AssistantGesture(age: 0.80).press > 0.99 && AssistantGesture(age: 0.80).reach == 1)
+precondition(AssistantGesture(age: 0.96).press == 0)
+print("PASS: turn, reach, press and release order")

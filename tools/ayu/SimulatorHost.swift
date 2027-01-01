@@ -7,7 +7,7 @@ struct SimulatorHost: App {
     var body: some Scene {
         WindowGroup {
             if CommandLine.arguments.contains("--settings") {
-                AyuSettings(journal: AyuJournal(), model: LocalModel(), clips: LocalClips(),
+                AyuSettings(journal: AyuJournal(), model: LocalModel(),
                             cloud: .constant(false), apiKey: .constant(""), autoRead: .constant(false))
             } else {
                 HostView().ignoresSafeArea()

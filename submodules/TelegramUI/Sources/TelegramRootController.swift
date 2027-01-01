@@ -1,3 +1,5 @@
+import AppLock
+import AyuKit
 import Foundation
 import UIKit
 import Display
@@ -77,6 +79,139 @@ private class DetailsChatPlaceholderNode: ASDisplayNode, NavigationDetailsPlaceh
 public final class TelegramRootController: NavigationController, TelegramRootControllerInterface {
     private let context: AccountContext
     
+    private var assistantHost: UIViewController?
+    private let assistantUpdate = MetaDisposable()
+    private let assistantObservation = MetaDisposable()
+    private var assistantButton: AyuAssistantButton?
+    private var assistantLayout: ContainerViewLayout?
+    private var assistantAvailable = false
+
+    private func refreshAssistant() {
+        if let host = self.assistantHost {
+            self.view.bringSubviewToFront(host.view)
+            return
+        }
+        let chat = self.topViewController as? ChatControllerImpl
+        let secret = chat?.chatLocation.peerId?.namespace == Namespaces.Peer.SecretChat
+        guard self.assistantAvailable, !secret, !AyuFlag.hideAssistant.enabled, !AyuFlag.streamer.enabled,
+              self.isViewLoaded, let layout = self.assistantLayout else {
+            self.assistantButton?.removeFromSuperview()
+            self.assistantButton = nil
+            return
+        }
+        let button: AyuAssistantButton
+        if let current = self.assistantButton {
+            button = current
+        } else {
+            button = AyuAssistantButton(frame: CGRect(x: 0, y: 0, width: 48, height: 48))
+            button.addTarget(self, action: #selector(self.openAssistant), for: .touchUpInside)
+            self.view.addSubview(button)
+            self.assistantButton = button
+        }
+        let safe = layout.safeInsets
+        button.position(size: layout.size, top: max(44, safe.top) + 44, bottom: max(layout.inputHeight ?? 0, safe.bottom) + 66, side: max(safe.left, safe.right))
+        self.view.bringSubviewToFront(button)
+    }
+
+    @objc private func openAssistant() {
+        guard self.assistantAvailable, !AyuFlag.streamer.enabled else { return }
+        if let chat = self.topViewController as? ChatControllerImpl {
+            guard chat.chatLocation.peerId?.namespace != Namespaces.Peer.SecretChat else { return }
+            chat.presentAyuAssistant(source: nil)
+        } else {
+            self.view.endEditing(true)
+            AyuPanel.open(journal: self.context.account.ayuJournal)
+        }
+    }
+
+    private func closeAssistant() {
+        guard let host = self.assistantHost else { return }
+        self.assistantHost = nil
+        host.view.endEditing(true)
+        if host.presentedViewController != nil { host.dismiss(animated: false) }
+        host.willMove(toParent: nil)
+        host.view.removeFromSuperview()
+        host.removeFromParent()
+        self.refreshAssistant()
+    }
+
+    private func attachAssistant(source: AyuSource?, append: ((String) -> Void)?) {
+        guard self.assistantAvailable, self.assistantHost == nil, self.view.window != nil else { return }
+        self.view.endEditing(true)
+        self.assistantButton?.removeFromSuperview()
+        self.assistantButton = nil
+        let host = AyuPanel.make(journal: self.context.account.ayuJournal, source: source, appendDraft: append,
+            close: { [weak self] in self?.closeAssistant() },
+            target: { [weak self] command in self?.assistantTarget(command) },
+            perform: { [weak self] command, done in self?.performAssistant(command, done: done) })
+        self.assistantHost = host
+        self.addChild(host)
+        host.view.frame = self.view.bounds
+        host.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        self.view.addSubview(host.view)
+        host.didMove(toParent: self)
+    }
+
+    private func assistantTarget(_ action: AssistantAction) -> CGPoint? {
+        guard let tabs = self.rootTabController as? TabBarControllerImpl, tabs.view.window != nil else { return nil }
+        let controller: ViewController?
+        switch action {
+        case .settings, .editProfile, .birthday, .photos, .appIcon: controller = self.getSettingsController()
+        case .contacts: controller = self.getContactsController()
+        case .chats, .search, .compose: controller = self.getChatsController()
+        default: return nil
+        }
+        guard let controller, let frame = tabs.frameForControllerTab(controller: controller) else { return nil }
+        return tabs.view.convert(CGPoint(x: frame.midX, y: frame.midY), to: nil)
+    }
+
+    private func performAssistant(_ command: AssistantAction, done: @escaping (String?) -> Void) {
+        guard self.assistantAvailable, self.assistantHost != nil else { return }
+        switch command {
+        case .settings: self.openSettings(edit: false)
+        case .editProfile: self.openSettings(edit: true)
+        case .chats: self.openChats()
+        case .contacts: self.openContacts()
+        case .search: self.openChatsController(activateSearch: true)
+        case .compose: self.openChats(); self.openRootCompose()
+        case .appIcon: self.openAppIcon()
+        case .birthday: self.openSettings(edit: false); self.openBirthdaySetup()
+        case .photos: self.openSettings(edit: false); self.openAvatars()
+        case let .option(name, enabled):
+            let options: [String: (AyuFlag, Bool)] = [
+                "режим призрака": (.ghost, false), "призрака": (.ghost, false),
+                "режим стримера": (.streamer, false), "тихую отправку": (.silent, false),
+                "секунды": (.seconds, false), "счетчики": (.hideBadges, true), "истории": (.hideStories, true),
+                "хвостики": (.noTails, true), "быструю пересылку": (.noFastShare, true),
+                "реакции в группах": (.noGroupReactions, true), "реакции в каналах": (.noChannelReactions, true),
+                "реакции в личке": (.noPrivateReactions, true), "моноширинный шрифт": (.mono, false)
+            ]
+            guard let (flag, invert) = options[name] else { done("Команда недоступна."); return }
+            UserDefaults.standard.set(enabled != invert, forKey: flag.key)
+            NotificationCenter.default.post(name: AyuFlag.changed, object: nil)
+            done("Настройка сохранена. Для обновления старых сообщений может понадобиться перезапуск.")
+            return
+        case .firstName, .lastName, .about:
+            var first: String?
+            var last: String?
+            var about: String?
+            switch command {
+            case let .firstName(value): first = value
+            case let .lastName(value): last = value
+            case let .about(value): about = value
+            default: break
+            }
+            self.assistantUpdate.set((self.context.engine.accountData.updateProfile(firstName: first, lastName: last, about: about)
+            |> deliverOnMainQueue).startStrict(next: { _ in
+                done("Telegram подтвердил изменение профиля.")
+            }, error: { _ in
+                done("Telegram не подтвердил изменение профиля.")
+            }))
+            return
+        }
+        done(nil)
+    }
+
     public var rootTabController: TabBarController?
     
     public var contactsController: ContactsController?
@@ -126,6 +261,18 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
         })
         
         if context.sharedContext.applicationBindings.isMainApp {
+            AyuPanel.register(journal: context.account.ayuJournal) { [weak self] source, append in
+                self?.attachAssistant(source: source, append: append)
+            }
+            if let lock = context.sharedContext.appLockContext as? AppLockContextImpl {
+                self.assistantObservation.set((combineLatest(lock.isCurrentlyLocked, context.sharedContext.applicationBindings.applicationIsActive, self.viewControllersSignal, AyuFlag.changes)
+                |> deliverOnMainQueue).startStrict(next: { [weak self] locked, active, _, _ in
+                    guard let self else { return }
+                    self.assistantAvailable = active && !locked
+                    if locked { self.closeAssistant() }
+                    self.refreshAssistant()
+                }))
+            }
             self.applicationInFocusDisposable = (context.sharedContext.applicationBindings.applicationIsActive
             |> distinctUntilChanged
             |> deliverOn(Queue.mainQueue())).startStrict(next: { value in
@@ -148,6 +295,8 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
     }
     
     deinit {
+        self.assistantUpdate.dispose()
+        self.assistantObservation.dispose()
         self.permissionsDisposable?.dispose()
         self.presentationDataDisposable?.dispose()
         self.applicationInFocusDisposable?.dispose()
@@ -201,6 +350,8 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
         }
     
         super.containerLayoutUpdated(layout, transition: transition)
+        self.assistantLayout = layout
+        self.refreshAssistant()
     }
     
     public func addRootControllers(showCallsTab: Bool, showNewsTab: Bool) {

@@ -1,19 +1,17 @@
 import UIKit
 
-/// A still shortcut to the assistant. The user can place it clear of the current conversation.
+/// A system shortcut to the assistant. The user can place it clear of the current conversation.
 final class AyuAssistantButton: UIButton {
     private var allowed = CGRect.zero
-    private var moved = false
+    private var fraction = CGPoint(x: 1, y: 0.14)
 
     override init(frame: CGRect) {
         super.init(frame: frame)
-        backgroundColor = UIColor(red: 0.19, green: 0.12, blue: 0.22, alpha: 1)
-        layer.cornerRadius = 30
-        layer.borderWidth = 1.5
-        layer.borderColor = UIColor.systemPink.cgColor
-        clipsToBounds = true
-        setImage(UIImage(named: "AyuAssistantPortrait") ?? UIImage(systemName: "sparkles"), for: .normal)
-        imageView?.contentMode = .scaleAspectFit
+        var style = UIButton.Configuration.tinted()
+        style.image = UIImage(systemName: "sparkles")
+        style.cornerStyle = .capsule
+        style.background.backgroundColor = .secondarySystemBackground
+        configuration = style
         accessibilityLabel = "Femme Soule, открыть помощницу"
         addGestureRecognizer(UIPanGestureRecognizer(target: self, action: #selector(self.moveButton(_:))))
     }
@@ -23,7 +21,7 @@ final class AyuAssistantButton: UIButton {
     func position(size: CGSize, top: CGFloat, bottom: CGFloat, side: CGFloat) {
         allowed = CGRect(x: 38 + side, y: top + 38, width: max(0, size.width - 76 - side * 2), height: max(0, size.height - top - bottom - 76))
         isHidden = allowed.isEmpty
-        let point = moved ? center : CGPoint(x: allowed.maxX, y: allowed.minY + 36)
+        let point = CGPoint(x: allowed.minX + allowed.width * fraction.x, y: allowed.minY + allowed.height * fraction.y)
         center = bounded(point)
     }
 
@@ -34,8 +32,8 @@ final class AyuAssistantButton: UIButton {
     @objc private func moveButton(_ recognizer: UIPanGestureRecognizer) {
         guard let parent = superview else { return }
         let delta = recognizer.translation(in: parent)
-        moved = true
         center = bounded(CGPoint(x: center.x + delta.x, y: center.y + delta.y))
+        fraction = CGPoint(x: (center.x - allowed.minX) / max(1, allowed.width), y: (center.y - allowed.minY) / max(1, allowed.height))
         recognizer.setTranslation(.zero, in: parent)
     }
 }
