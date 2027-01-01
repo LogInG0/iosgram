@@ -145,18 +145,7 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
             target: { [weak self] command in self?.assistantTarget(command) },
             perform: { [weak self] command, done in self?.performAssistant(command, done: done) })
         self.assistantHost = host
-        self.addChild(host)
-        let overlay = host.view!
-        overlay.translatesAutoresizingMaskIntoConstraints = false
-        self.view.addSubview(overlay)
-        // Keep the composer immediately above a docked keyboard, even during interactive dismissal.
-        NSLayoutConstraint.activate([
-            overlay.leadingAnchor.constraint(equalTo: self.view.leadingAnchor),
-            overlay.trailingAnchor.constraint(equalTo: self.view.trailingAnchor),
-            overlay.topAnchor.constraint(equalTo: self.view.topAnchor),
-            overlay.bottomAnchor.constraint(equalTo: self.view.keyboardLayoutGuide.topAnchor)
-        ])
-        host.didMove(toParent: self)
+        AyuPanel.attach(host, to: self)
     }
 
     private func assistantTarget(_ action: AssistantAction) -> CGPoint? {

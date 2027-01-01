@@ -334,3 +334,25 @@ precondition(Articulation("Пока").sample(at: 0.02).open == 0)
 precondition(Articulation("Пока").sample(at: 0.26).round == 0)
 precondition(Articulation("Пока").sample(at: 1).open == 0)
 print("PASS: steady idle, smile and embrace cues, smooth return and vowel articulation")
+
+let accountFlags: [AyuFlag] = [.noReads, .noStoriesRead, .noOnline, .noTyping, .noUpload]
+for option in accountFlags {
+    defaults.set(true, forKey: option.accountKey(103))
+    for flag in accountFlags {
+        precondition(flag.suppressed(account: 103) == (option == flag))
+        precondition(!flag.suppressed(account: 104))
+    }
+    defaults.set(false, forKey: option.accountKey(103))
+    defaults.set(true, forKey: option.key)
+    precondition(option.suppressed(account: 103) && option.suppressed(account: 104))
+    defaults.removeObject(forKey: option.accountKey(103))
+    defaults.removeObject(forKey: option.key)
+}
+for mask in 0..<8 {
+    let keys = [AyuFlag.ghost, .silent, .silentGhost].map { $0.accountKey(103) }
+    for (bit, key) in keys.enumerated() { defaults.set(mask & (1 << bit) != 0, forKey: key) }
+    precondition(AyuFlag.silentSend(account: 103, peer: nil) == ((mask & 2 != 0) || (mask & 5 == 5)))
+    precondition(!AyuFlag.silentSend(account: 104, peer: nil))
+    for key in keys { defaults.removeObject(forKey: key) }
+}
+print("PASS: independent account privacy, global priority and per-account silent conditions")

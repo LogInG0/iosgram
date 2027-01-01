@@ -24,11 +24,20 @@ public enum AyuFlag: String, CaseIterable {
     }
 
     public static func ghostActive(account: Int64) -> Bool {
-        ghost.enabled || UserDefaults.standard.bool(forKey: accountGhostKey(account))
+        ghost.active(account: account)
+    }
+
+    public func accountKey(_ account: Int64) -> String {
+        self == .ghost ? Self.accountGhostKey(account) : "ayu.account.\(account).\(rawValue)"
+    }
+
+    /// The account can add restrictions, never weaken an enabled global restriction.
+    public func active(account: Int64) -> Bool {
+        enabled || UserDefaults.standard.bool(forKey: accountKey(account))
     }
 
     public func suppressed(account: Int64) -> Bool {
-        enabled || Self.ghostActive(account: account)
+        active(account: account) || Self.ghostActive(account: account)
     }
 
     public static func chatPrivacyKey(account: Int64, peer: Int64) -> String {
@@ -53,7 +62,8 @@ public enum AyuFlag: String, CaseIterable {
     }
 
     public static func silentSend(account: Int64, peer: Int64?) -> Bool {
-        silent.enabled || ChatOption.silent.enabled(account: account, peer: peer) || (silentGhost.enabled && (ghostActive(account: account) || privateChat(account: account, peer: peer)))
+        if silent.active(account: account) || ChatOption.silent.enabled(account: account, peer: peer) { return true }
+        return silentGhost.active(account: account) && (ghostActive(account: account) || privateChat(account: account, peer: peer))
     }
 
     public static let filtersKey = "ayu.v1.filters"
