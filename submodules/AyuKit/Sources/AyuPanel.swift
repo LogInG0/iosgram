@@ -43,12 +43,12 @@ public enum AyuPanel {
         let overlay = host.view!
         overlay.translatesAutoresizingMaskIntoConstraints = false
         parent.view.addSubview(overlay)
-        // Keep the composer immediately above a docked keyboard, even during interactive dismissal.
+        // The avatar uses the entire Telegram surface. Only the foreground input follows the keyboard.
         NSLayoutConstraint.activate([
             overlay.leadingAnchor.constraint(equalTo: parent.view.leadingAnchor),
             overlay.trailingAnchor.constraint(equalTo: parent.view.trailingAnchor),
             overlay.topAnchor.constraint(equalTo: parent.view.topAnchor),
-            overlay.bottomAnchor.constraint(equalTo: parent.view.keyboardLayoutGuide.topAnchor)
+            overlay.bottomAnchor.constraint(equalTo: parent.view.bottomAnchor)
         ])
         host.didMove(toParent: parent)
     }
@@ -105,7 +105,7 @@ private struct AssistantScreen: View {
             Button { typing = false; choosingFile = true } label: { Label("Открыть модель USDZ", systemImage: "cube") }
             if model.scene != nil {
                 Button { typing = false; expanded.toggle() } label: {
-                    Label(expanded ? "По пояс" : "В полный рост", systemImage: "person")
+                    Label(expanded ? "В полный рост" : "По пояс", systemImage: "person")
                 }
             }
             Menu("Команды Telegram") {
@@ -183,57 +183,63 @@ private struct AssistantScreen: View {
     }
 
     var body: some View {
-        GeometryReader { geo in
-            let area = geo.frame(in: .global)
-            let left = (point?.x ?? area.maxX) < area.midX
-            let available = max(0, geo.size.height - 105)
-            let portraitWidth = min(geo.size.width * 0.63, 270)
-            let width = acting ? min(geo.size.width, 340) : min(portraitWidth, available * 1.65)
-            let height = min(available, width * (acting ? 0.87 : (expanded ? 1.31 : 0.90)))
-            ZStack(alignment: .bottomLeading) {
-                Color.clear.contentShape(Rectangle()).onTapGesture {
-                    if typing { typing = false } else { close() }
+        ZStack(alignment: .bottomLeading) {
+            Color.clear.contentShape(Rectangle()).onTapGesture {
+                if typing { typing = false } else { close() }
+            }
+            // Independent, full-height layer. The input and keyboard cover the character.
+            GeometryReader { geo in
+                let area = geo.frame(in: .global)
+                let left = (point?.x ?? area.maxX) < area.midX
+                let height = acting ? min(geo.size.height, min(geo.size.width, 340) * 0.87) : geo.size.height * 0.80
+                let width = acting ? min(geo.size.width, 340) : min(geo.size.width * 0.88, height * 0.92)
+                #if IOSGRAM_CAPTURE
+                Color.clear
+                    .onAppear { recordViewport(area, width, height) }
+                    .onChange(of: area) { recordViewport($0, width, height) }
+                #endif
+                if let avatar = model.scene, !settings {
+                    ModelView(scene: avatar, speaking: voice.speaking, waiting: pending != nil, word: voice.word, shape: voice.shape,
+                              listening: microphone.recording, composing: typing, reaction: reaction, fullBody: !expanded && !acting, acting: acting, towardsLeft: left)
+                        .id(ObjectIdentifier(avatar))
+                        .frame(width: width, height: height)
+                        .offset(x: acting ? offsetX(width: width, area: area, left: left) : -width * 0.06,
+                                y: geo.size.height - height + (acting ? tabOffset(bottom: area.maxY, height: height) : -geo.size.height * 0.044))
+                        .accessibilityLabel("Femme Soule, трёхмерная модель")
+                        .accessibilityHint("Коснитесь для приветствия или удерживайте для объятия")
                 }
-                VStack(alignment: .leading, spacing: 0) {
-                    if let avatar = model.scene, !settings {
-                        ModelView(scene: avatar, speaking: voice.speaking, waiting: pending != nil, word: voice.word, shape: voice.shape,
-                                  listening: microphone.recording, composing: typing, reaction: reaction, fullBody: expanded && !acting, acting: acting, towardsLeft: left)
-                            .id(ObjectIdentifier(avatar))
-                            .frame(width: width, height: height)
-                            .opacity(appeared ? 1 : 0)
-                            .offset(x: offsetX(width: width, area: area, left: left),
-                                    y: appeared || reduceMotion ? 0 : height)
-                            .accessibilityLabel("Femme Soule, трёхмерная модель")
-                            .accessibilityHint("Коснитесь для приветствия или удерживайте для объятия")
+            }
+            .ignoresSafeArea(.all, edges: .vertical)
+            GeometryReader { geo in
+                VStack(spacing: 4) {
+                    if !acting {
+                        caption(maxHeight: min(112, max(44, geo.size.height * 0.18)))
                     }
-                    VStack(spacing: 4) {
-                        if !acting {
-                            caption(maxHeight: min(112, max(44, geo.size.height * 0.18)))
-                        }
-                        if cloud { Text("Запрос получит OpenAI").font(.caption).foregroundColor(.secondary) }
-                        composer
-                    }
-                    .disabled(executing)
-                    .padding(.horizontal, 10).padding(.vertical, 5)
-                    .frame(maxWidth: 620)
-                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-                    .frame(height: acting ? 0 : nil)
-                    .opacity(acting ? 0 : 1)
+                    if cloud { Text("Запрос получит OpenAI").font(.caption).foregroundColor(.secondary) }
+                    composer
                 }
-                .offset(y: tabOffset(bottom: area.maxY, height: height))
+                .disabled(executing)
+                .padding(.horizontal, 10).padding(.vertical, 5)
+                .frame(maxWidth: 620)
+                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                .opacity(acting || !appeared ? 0 : 1)
+                .allowsHitTesting(!acting)
+                .padding(.horizontal, 8).padding(.bottom, 4)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
             }
         }
         .alert(confirmation?.confirmation ?? "", isPresented: Binding(get: { confirmation != nil }, set: { if !$0 { confirmation = nil } }), presenting: confirmation) { command in
             Button("Применить") { beginAction(command) }
             Button("Отмена", role: .cancel) {}
         }
-        .padding(.horizontal, 8).padding(.bottom, 4)
-        .ignoresSafeArea(.keyboard, edges: .bottom)
         .task {
             try? await Task.sleep(nanoseconds: 35_000_000)
             guard !Task.isCancelled else { return }
             withAnimation(reduceMotion ? nil : .spring(response: 0.52, dampingFraction: 0.77)) { appeared = true }
-            try? await Task.sleep(nanoseconds: 55_000_000)
+            #if IOSGRAM_CAPTURE
+            if CommandLine.arguments.contains("--entrance") { return }
+            #endif
+            try? await Task.sleep(nanoseconds: reduceMotion || model.scene == nil ? 55_000_000 : 1_480_000_000)
             if !Task.isCancelled && !settings && !choosingFile { typing = true }
         }
         .modifier(SelectedMessageTranslation(text: source?.text, presented: $translating))
@@ -271,6 +277,14 @@ private struct AssistantScreen: View {
         }
         .onDisappear { commandTask?.cancel(); microphone.stop(); cancel(); voice.stop() }
     }
+
+    #if IOSGRAM_CAPTURE
+    private func recordViewport(_ rect: CGRect, _ width: CGFloat, _ height: CGFloat) {
+        let path = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("viewport.json")
+        let bounds = [rect.minX, rect.minY, rect.width, rect.height, width, height]
+        try? JSONEncoder().encode(bounds).write(to: path, options: .atomic)
+    }
+    #endif
 
     private var latestAnswer: String? {
         guard let last = history.last, last.role == "assistant" else { return nil }
@@ -404,7 +418,6 @@ private struct AssistantScreen: View {
     }
 
     private func offsetX(width: CGFloat, area: CGRect, left: Bool) -> CGFloat {
-        if !appeared && !reduceMotion { return -width * 0.45 }
         guard acting, !reduceMotion, let point else { return 0 }
         return point.x - area.minX - width * (left ? 0.11 : 0.89)
     }

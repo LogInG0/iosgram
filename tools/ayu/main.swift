@@ -356,3 +356,22 @@ for mask in 0..<8 {
     for key in keys { defaults.removeObject(forKey: key) }
 }
 print("PASS: independent account privacy, global priority and per-account silent conditions")
+
+for fps in [24, 30, 60, 120] {
+    var pose = Performance()
+    let dt = 1.0 / Double(fps)
+    var previousX = -0.624
+    for i in 0...fps * 4 {
+        let age = Double(i) * dt
+        pose.update(time: age, dt: dt, tapAge: 100, wordAge: 100, listening: false, composing: age > 1.5,
+                    thinking: false, speaking: false, acting: false, towardsLeft: false, entranceAge: age)
+        precondition(abs(pose.arrival.x - previousX) < 1.72 * dt)
+        previousX = pose.arrival.x
+        precondition(pose.wave == 0 && pose.hug == 0)
+        if i == 0 { precondition(pose.arrival.x < -0.6 && pose.arrival.y < -0.18) }
+        if i == fps / 2 { precondition(pose.arrival.x < -0.15 && pose.chest.z < -0.21) }
+        if i == fps { precondition(pose.aside > 0.9 && pose.smile < 0.1) }
+        if i >= 2 * fps { precondition(abs(pose.arrival.x) < 0.001 && pose.aside == 0) }
+    }
+}
+print("PASS: entry, hold, hand to lips, settle without a repeated greeting")
