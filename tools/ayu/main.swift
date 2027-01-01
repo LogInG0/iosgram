@@ -143,3 +143,15 @@ precondition(AssistantGesture(age: 0.55).yaw > 2.8 && AssistantGesture(age: 0.55
 precondition(AssistantGesture(age: 0.80).press > 0.99 && AssistantGesture(age: 0.80).reach == 1)
 precondition(AssistantGesture(age: 0.96).press == 0)
 print("PASS: turn, reach, press and release order")
+var wink = RigMotion()
+for i in 0...90 {
+    let t = Double(i) / 60
+    wink.update(time: t, dt: 1.0 / 60, lookX: 0, lookY: 0, tapAge: t, wordAge: t, thinking: false, speaking: true)
+    precondition((0...1).contains(wink.rightBlink))
+    if i == 15 {
+        precondition(wink.rightBlink > 0.98 && wink.blink < 0.32)
+        precondition(wink.faceOffset("fssmileup").y > 0.009)
+    }
+}
+precondition(wink.jaw < 0.001)
+print("PASS: independent wink, cheek movement and speech pause")

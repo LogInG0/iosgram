@@ -131,6 +131,7 @@ final class RigDriver: NSObject, SCNSceneRendererDelegate {
     private var initialCamera: (SCNVector3, Double)?
     private var start: Double?
     private var fullBody: Bool?
+    private var returningFrom = 0.0
     private var bones: [(SCNNode, SCNVector3, String)] = []
     private var weights: [(SCNMorpher, Int, String, CGFloat)] = []
 
@@ -153,10 +154,10 @@ final class RigDriver: NSObject, SCNSceneRendererDelegate {
                 let len = simd_length(node.simdPosition)
                 if len > 0.00001 { unit = len / 0.035556 }
             }
-            if name.hasPrefix("fsblink") || name.hasPrefix("fsspeak") || name == "fsbrowlift" {
+            if ["fsblink", "fsrblink", "fsspeak", "fsbrowlift", "fsrbrowlift", "fssmileup"].contains(where: { name.hasPrefix($0) }) {
                 sliders.append((node, node.position, name))
             }
-            if ["head", "lefteye", "righteye", "eyel", "eyer", "hair", "hairl", "hairr", "jaw", "chest", "spine2", "upperarml", "upperarmr", "elbowl", "elbowr"].contains(name) || name.hasPrefix("hairstrand") || name.hasPrefix("tail2") {
+            if ["head", "lefteye", "righteye", "eyel", "eyer", "hair", "hairl", "hairr", "jaw", "chest", "spine2", "upperarml", "upperarmr", "elbowl", "elbowr"].contains(name) || name.hasPrefix("hairstrand") || name.hasPrefix("tail2") || ["n155","n156","n157","n159","n160","n161","n163","n164","n165"].contains(name) {
                 self.bones.append((node, node.eulerAngles, name))
             }
             if let morpher = node.morpher {
@@ -208,7 +209,8 @@ final class RigDriver: NSObject, SCNSceneRendererDelegate {
         input.speaking = speaking
         input.waiting = waiting
         input.still = still
-        if input.word != word {
+        if !speaking { input.wordTime = -100 }
+        if speaking && (input.word != word || input.wordTime < 0) {
             input.word = word
             input.wordTime = CACurrentMediaTime()
         }
@@ -236,15 +238,21 @@ final class RigDriver: NSObject, SCNSceneRendererDelegate {
         if current.still {
             motion = RigMotion()
         } else {
-            motion.update(time: time, dt: time - previous, lookX: current.x * strength + (current.listening ? 0.46 : 0), lookY: current.y * strength + (current.composing ? 0.59 : 0),
+            motion.update(time: elapsed, dt: time - previous, lookX: current.x * strength + (current.listening ? 0.46 : 0), lookY: current.y * strength + (current.composing ? 0.59 : 0),
                           tapAge: age, wordAge: clock - current.wordTime, thinking: current.waiting, speaking: current.speaking)
         }
+        let deltaTime = time - previous
         previous = time
         let gesture = AssistantGesture(age: current.acting && !current.still ? clock - current.turnTime : 0)
-        pivot?.eulerAngles.y = Float(gesture.yaw)
+        if current.still || current.acting {
+            returningFrom = gesture.yaw
+        } else {
+            returningFrom *= exp(-max(0, min(0.1, deltaTime)) * 7)
+        }
+        pivot?.eulerAngles.y = Float(returningFrom)
         let wave = current.still ? 0 : max(0, 1 - age) * sin(min(age, 1) * Double.pi)
-        for (node, base, name) in sliders {
-            var position = base
+        for (node, _, name) in sliders {
+            var position = SCNVector3Zero
             let offset = motion.faceOffset(name)
             position.y += unit * Float(offset.y)
             position.z += unit * Float(offset.z)
@@ -262,12 +270,14 @@ final class RigDriver: NSObject, SCNSceneRendererDelegate {
             case "upperarml", "upperarmr":
                 angles.z += Float((name == "upperarml" ? 1 : -1) * (motion.shoulder + 0.12 * wave))
                 if name == "upperarmr" {
-                    angles.x -= Float(gesture.reach * 0.60 + 0.16 * gesture.press)
-                    angles.z -= Float(gesture.reach * 0.44)
+                    angles.x -= Float(gesture.reach * 0.26 + 0.09 * gesture.press)
+                    angles.z += Float(gesture.reach * 0.12)
                 }
             case "elbowl", "elbowr":
                 angles.x -= Float(0.52 * wave + motion.jaw * 0.09)
-                if name == "elbowr" { angles.x -= Float(0.38 * gesture.reach - 0.21 * gesture.press) }
+                if name == "elbowr" { angles.x -= Float(0.25 * gesture.reach - 0.06 * gesture.press) }
+            case "n156", "n160", "n164": angles.z += Float(gesture.reach * 0.92)
+            case "n155", "n157", "n159", "n161", "n163", "n165": angles.z += Float(gesture.reach * 0.51)
             case let strand where strand.hasPrefix("hairstrand"):
                 let delay = Double(strand.suffix(2)) ?? 0
                 angles.z += Float(motion.hair * 0.28)
@@ -285,7 +295,7 @@ final class RigDriver: NSObject, SCNSceneRendererDelegate {
         }
         for (morpher, index, name, base) in weights {
             let value: Double
-            if name.hasPrefix("eyeblink") { value = motion.blink }
+            if name.hasPrefix("eyeblink") { value = name.hasSuffix("right") ? motion.rightBlink : motion.blink }
             else if name == "jawopen" { value = motion.jaw }
             else if name == "browinnerup" { value = motion.brow }
             else { value = motion.smile }

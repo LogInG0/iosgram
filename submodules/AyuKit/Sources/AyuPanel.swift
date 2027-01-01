@@ -146,6 +146,7 @@ private struct AssistantScreen: View {
     var body: some View {
         GeometryReader { geo in
             let showDialog = !acting && (source != nil || !history.isEmpty)
+            let area = geo.frame(in: .global)
             let width = min(geo.size.width * (showDialog ? 0.36 : 0.53), 240)
             let height = max(0, min(geo.size.height - 105, width * (expanded ? 2.1 : 1.24)))
             ZStack(alignment: .bottomLeading) {
@@ -183,11 +184,12 @@ private struct AssistantScreen: View {
                         composer
                     }
                     .disabled(acting)
-                    .opacity(acting ? 0 : 1)
                     .padding(.horizontal, 10).padding(.vertical, 5)
                     .frame(maxWidth: 620)
                     .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                    .opacity(acting ? 0 : 1)
                 }
+                .offset(y: tabOffset(bottom: area.maxY, height: height))
                 if pressing, let point, !reduceMotion {
                     Image(systemName: "hand.tap.fill").font(.title).foregroundStyle(.tint)
                         .position(x: point.x - geo.frame(in: .global).minX, y: point.y - geo.frame(in: .global).minY)
@@ -202,8 +204,11 @@ private struct AssistantScreen: View {
         }
         .padding(.horizontal, 8).padding(.bottom, 4)
         .task {
+            try? await Task.sleep(nanoseconds: 35_000_000)
+            guard !Task.isCancelled else { return }
+            withAnimation(reduceMotion ? nil : .spring(response: 0.52, dampingFraction: 0.77)) { appeared = true }
             if source == nil {
-                try? await Task.sleep(nanoseconds: 330_000_000)
+                try? await Task.sleep(nanoseconds: 295_000_000)
                 if !Task.isCancelled && !settings && !choosingFile { typing = true }
             }
         }
@@ -235,7 +240,6 @@ private struct AssistantScreen: View {
             if phase == .background { microphone.stop(); cancel(); if !choosingFile && !settings { dismiss() } }
         }
         .onAppear {
-            withAnimation(reduceMotion ? nil : .spring(response: 0.52, dampingFraction: 0.77)) { appeared = true }
             if let source, let account = source.account {
                 chatPrivate = AyuFlag.privateChat(account: account, peer: source.key.peer)
             }
@@ -370,10 +374,16 @@ private struct AssistantScreen: View {
         if let prompt = history.popLast() { draft = prompt.content }
     }
 
+    private func tabOffset(bottom: CGFloat, height: CGFloat) -> CGFloat {
+        guard acting, !reduceMotion, let point else { return 0 }
+        // The reaching hand is about 14% above the bottom of the waist-up camera.
+        return point.y - bottom + (cloud ? 74 : 54) + height * 0.14
+    }
+
     private func offsetX(width: CGFloat, total: CGFloat) -> CGFloat {
         if !appeared && !reduceMotion { return -width * 0.45 }
         guard acting, !reduceMotion, let point else { return 0 }
-        return min(max(0, total - width), max(0, point.x - width * 0.77))
+        return min(max(0, total - width), max(0, point.x - 8 - width * 0.86))
     }
 
     private func beginAction(_ command: AssistantAction) {
