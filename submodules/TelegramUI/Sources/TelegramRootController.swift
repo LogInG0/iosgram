@@ -146,9 +146,16 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
             perform: { [weak self] command, done in self?.performAssistant(command, done: done) })
         self.assistantHost = host
         self.addChild(host)
-        host.view.frame = self.view.bounds
-        host.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        self.view.addSubview(host.view)
+        let overlay = host.view!
+        overlay.translatesAutoresizingMaskIntoConstraints = false
+        self.view.addSubview(overlay)
+        // Keep the composer immediately above a docked keyboard, even during interactive dismissal.
+        NSLayoutConstraint.activate([
+            overlay.leadingAnchor.constraint(equalTo: self.view.leadingAnchor),
+            overlay.trailingAnchor.constraint(equalTo: self.view.trailingAnchor),
+            overlay.topAnchor.constraint(equalTo: self.view.topAnchor),
+            overlay.bottomAnchor.constraint(equalTo: self.view.keyboardLayoutGuide.topAnchor)
+        ])
         host.didMove(toParent: self)
     }
 
