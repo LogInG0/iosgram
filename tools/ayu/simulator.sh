@@ -56,19 +56,33 @@ if [[ -n "${2:-}" ]]; then
   pid=${result##* }
   sleep 10
   kill -0 "$pid"
-  xcrun simctl io "$device" screenshot "$output/iosgram.png"
-  test -s "$output/iosgram.png"
+  for theme in light dark; do
+    xcrun simctl ui "$device" appearance "$theme"
+    sleep 1
+    kill -0 "$pid"
+    xcrun simctl io "$device" screenshot "$output/iosgram-$theme.png"
+    test -s "$output/iosgram-$theme.png"
+  done
   exit 0
 fi
-for mode in welcome message settings; do
-  result=$(xcrun simctl launch --terminate-running-process "$device" org.fan.panelcheck "--$mode")
-  sleep 3
-  kill -0 "${result##* }"
-  xcrun simctl io "$device" screenshot "$output/$mode.png"
+for theme in light dark; do
+  xcrun simctl ui "$device" appearance "$theme"
+  for mode in welcome message settings; do
+    result=$(xcrun simctl launch --terminate-running-process "$device" org.fan.panelcheck "--$mode")
+    sleep 3
+    kill -0 "${result##* }"
+    xcrun simctl io "$device" screenshot "$output/$mode-$theme.png"
+  done
 done
 python3 - "$output" <<'PY'
 from pathlib import Path
 import sys
-files=list(Path(sys.argv[1]).glob("*.png"))
-assert len({p.read_bytes() for p in files}) == 3, "Screenshots are missing or identical"
+screens = set()
+for theme in ("light", "dark"):
+    for mode in ("welcome", "message", "settings"):
+        path = Path(sys.argv[1]) / f"{mode}-{theme}.png"
+        data = path.read_bytes()
+        if not data.startswith(b"\x89PNG\r\n\x1a\n") or data in screens:
+            raise SystemExit(f"Invalid or duplicate screenshot: {path.name}")
+        screens.add(data)
 PY

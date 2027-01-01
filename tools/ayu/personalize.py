@@ -9,11 +9,31 @@ import zipfile
 
 APP = "Payload/Telegram.app/"
 
+
+def has_template_marker(ipa, executable):
+    # BuildConfig is a TelegramUI dependency. Bazel can link it into the
+    # framework instead of the launcher. Do not accept an arbitrary resource.
+    marker = b"iosgram.plist"
+    for binary in (executable, "Frameworks/TelegramUIFramework.framework/TelegramUIFramework"):
+        if APP + binary not in ipa.namelist():
+            continue
+        with ipa.open(APP + binary) as stream:
+            tail = b""
+            while block := stream.read(1024 * 1024):
+                chunk = tail + block
+                if marker in chunk:
+                    return True
+                tail = chunk[-(len(marker) - 1):]
+    return False
+
+
 def personalize(source, destination=None, app_id="", app_hash="", model=None):
     with zipfile.ZipFile(source) as ipa:
         info = plistlib.loads(ipa.read(APP + "Info.plist"))
-        program = ipa.read(APP + info["CFBundleExecutable"])
-        if info.get("CFBundleDisplayName") != "iosgram" or b"iosgram.plist" not in program:
+        executable = info["CFBundleExecutable"]
+        if (info.get("CFBundleDisplayName") != "iosgram"
+                or not ipa.getinfo(APP + executable).file_size
+                or not has_template_marker(ipa, executable)):
             raise ValueError("Expected the iosgram offline template")
         if ipa.testzip() or APP + "iosgram.plist" in ipa.namelist():
             raise ValueError("Corrupt or already personalized template")

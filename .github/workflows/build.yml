@@ -36,8 +36,17 @@ jobs:
           fi
           xcodebuild -version
 
-      - name: Test preferences and AI logic and typecheck the assistant on iOS
-        run: bash tools/ayu/test.sh
+      - name: Test preferences, commands, AI and motion
+        run: bash tools/ayu/test.sh logic
+
+      - name: Typecheck AyuKit and its host against the iOS Simulator SDK
+        run: bash tools/ayu/test.sh ios
+
+      - name: Check Telegram imports
+        if: inputs.target == 'check'
+        run: |
+          python3 -B build-system/Make/PostboxImportCheck.py
+          python3 -B build-system/Make/QuickJSImportCheck.py
 
       - name: Capture the assistant with the iPhone Simulator
         timeout-minutes: 14
@@ -51,6 +60,12 @@ jobs:
           path: ${{ runner.temp }}/assistant-screens
           if-no-files-found: error
 
+      - name: Test packaging with a disposable archive
+        if: inputs.target == 'check' || inputs.target == 'ipa'
+        run: |
+          command -v gpg >/dev/null || brew install gnupg
+          python3 -B tools/ayu/test_package.py
+
       - name: Configure device credentials
         if: inputs.target == 'ipa'
         env:
@@ -61,7 +76,6 @@ jobs:
           set -euo pipefail
           umask 077
           python3 tools/ayu/configure.py "$RUNNER_TEMP/ayu.json"
-          command -v gpg >/dev/null || brew install gnupg
 
       - name: Create offline configuration without personal credentials
         if: inputs.target == 'template'
@@ -99,6 +113,25 @@ jobs:
           python3 -u build-system/Make/Make.py build \
             --configurationPath="$config" --codesigningInformationPath=build-system/fake-codesigning \
             --configuration="$mode" --buildNumber="$GITHUB_RUN_NUMBER"
+
+      - name: Verify arm64 executable and destination platform
+        if: inputs.target != 'check'
+        env:
+          TARGET: ${{ inputs.target }}
+        run: |
+          set -euo pipefail
+          archive=bazel-bin/Telegram/Telegram.ipa
+          root=Payload/Telegram.app
+          executable=$(unzip -p "$archive" "$root/Info.plist" | plutil -extract CFBundleExecutable raw -o - -)
+          binary="$RUNNER_TEMP/iosgram-binary"
+          trap 'rm -f "$binary"' EXIT
+          unzip -p "$archive" "$root/$executable" > "$binary"
+          xcrun lipo "$binary" -verify_arch arm64
+          expected=IOS
+          if [[ "$TARGET" == simulator ]]; then expected=IOSSIMULATOR; fi
+          xcrun vtool -arch arm64 -show-build "$binary" | awk -v expected="$expected" '
+            $1 == "platform" && $2 == expected { found=1 }
+            END { if (!found) { print "::error::Expected arm64 platform " expected; exit 1 } }'
 
       - name: Launch iosgram on a clean iPhone Simulator
         if: inputs.target == 'simulator'

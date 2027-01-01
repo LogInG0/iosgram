@@ -9,7 +9,26 @@ import tempfile
 import zipfile
 
 from configure import configuration
-from personalize import personalize
+from personalize import APP, personalize
+
+
+def check_template_layout(work):
+    archive = Path(work) / "layout.zip"
+    framework = "Frameworks/TelegramUIFramework.framework/TelegramUIFramework"
+    for location in (framework, "Resources/Readme.txt"):
+        with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED) as file:
+            file.writestr(APP + "Info.plist", plistlib.dumps(
+                dict(CFBundleDisplayName="iosgram", CFBundleExecutable="Launcher")))
+            file.writestr(APP + "Launcher", b"test launcher")
+            # The name crosses a read boundary in the framework.
+            file.writestr(APP + location, b"x" * (1024 * 1024 - 4) + b"iosgram.plist")
+        try:
+            personalize(archive)
+        except ValueError:
+            if location == framework:
+                raise
+        else:
+            assert location == framework, "Accepted a marker from a text resource"
 
 
 def check():
@@ -22,6 +41,7 @@ def check():
             continue
         raise AssertionError(name)
     with tempfile.TemporaryDirectory() as work:
+        check_template_layout(work)
         env = dict(os.environ, **credentials, GNUPGHOME=work)
         config = Path(work) / "config.json"
         subprocess.run(["python3", "tools/ayu/configure.py", config], env=env, check=True)
@@ -52,7 +72,7 @@ def check():
             values = plistlib.loads(file.read("Payload/Telegram.app/iosgram.plist"))
             assert values == dict(apiId=123, apiHash=credentials["TG_API_HASH"])
         assert not result.stat().st_mode & 0o077
-    print("PASS: credential checks, app name, GPG round trip with disposable ZIP")
+    print("PASS: credentials, display name, launcher and framework templates, GPG round trip with disposable ZIP")
 
 
 if __name__ == "__main__":

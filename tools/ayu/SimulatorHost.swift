@@ -4,24 +4,33 @@ import UIKit
 
 @main
 struct SimulatorHost: App {
+    // Exercise the same account-scoped controls as the app, with no Telegram account.
+    private let journal = AyuJournal(account: 101)
+    @StateObject private var model = LocalModel()
+    @State private var cloud = false
+    @State private var apiKey = ""
+    @State private var autoRead = false
+
     var body: some Scene {
         WindowGroup {
             if CommandLine.arguments.contains("--settings") {
-                AyuSettings(journal: AyuJournal(), model: LocalModel(),
-                            cloud: .constant(false), apiKey: .constant(""), autoRead: .constant(false))
+                AyuSettings(journal: journal, model: model,
+                            cloud: $cloud, apiKey: $apiKey, autoRead: $autoRead)
             } else {
-                HostView().ignoresSafeArea()
+                HostView(journal: journal).ignoresSafeArea()
             }
         }
     }
 }
 
 struct HostView: UIViewControllerRepresentable {
+    let journal: AyuJournal
+
     func makeUIViewController(context: Context) -> UIViewController {
         let message = AyuSource(key: .init(peer: 5, id: 21, global: true),
                                 text: "Встречаемся в пятницу? Уточни, пожалуйста, во сколько.",
-                                timestamp: 1778429980)
-        return AyuPanel.make(journal: AyuJournal(), source: CommandLine.arguments.contains("--message") ? message : nil)
+                                timestamp: 1778429980, account: journal.account)
+        return AyuPanel.make(journal: journal, source: CommandLine.arguments.contains("--message") ? message : nil)
     }
 
     func updateUIViewController(_ controller: UIViewController, context: Context) {}

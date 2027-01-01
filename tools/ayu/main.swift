@@ -12,6 +12,53 @@ func expect(_ error: AssistantError, _ operation: () throws -> Void) {
 }
 
 let defaults = UserDefaults.standard
+let flags = AyuFlag.allCases
+precondition(Set(flags.map(\.key)).count == flags.count)
+for flag in flags {
+    defaults.set(true, forKey: flag.key)
+    precondition(flags.filter(\.enabled) == [flag], "Unexpected setting changed with \(flag)")
+    defaults.removeObject(forKey: flag.key)
+    precondition(!flag.enabled)
+}
+print("PASS: \(flags.count) independent device settings")
+
+let account: Int64 = 910
+let peer: Int64 = 120
+for option in AyuFlag.ChatOption.allCases {
+    let key = option.key(account: account, peer: peer)
+    defaults.set(true, forKey: key)
+    precondition(option.enabled(account: account, peer: peer))
+    precondition(!option.enabled(account: account, peer: nil))
+    precondition(!option.enabled(account: account + 1, peer: peer))
+    precondition(!option.enabled(account: account, peer: peer + 1))
+    defaults.removeObject(forKey: key)
+}
+let silenceKeys = [
+    AyuFlag.silent.key, AyuFlag.ChatOption.silent.key(account: account, peer: peer),
+    AyuFlag.silentGhost.key, AyuFlag.ghost.key, AyuFlag.accountGhostKey(account),
+    AyuFlag.chatPrivacyKey(account: account, peer: peer)
+]
+for mask in 0..<(1 << silenceKeys.count) {
+    for (bit, key) in silenceKeys.enumerated() {
+        defaults.set(mask & (1 << bit) != 0, forKey: key)
+    }
+    let all = mask & 1 != 0
+    let chat = mask & 2 != 0
+    let whenPrivate = mask & 4 != 0
+    let globalGhost = mask & 8 != 0
+    let accountGhost = mask & 16 != 0
+    let chatGhost = mask & 32 != 0
+    let globalSilent = all || (whenPrivate && globalGhost)
+    let accountSilent = globalSilent || (whenPrivate && accountGhost)
+    let chatSilent = accountSilent || chat || (whenPrivate && chatGhost)
+    precondition(AyuFlag.silentSend(account: account, peer: peer) == chatSilent)
+    precondition(AyuFlag.silentSend(account: account, peer: nil) == accountSilent)
+    precondition(AyuFlag.silentSend(account: account, peer: peer + 1) == accountSilent)
+    precondition(AyuFlag.silentSend(account: account + 1, peer: peer) == globalSilent)
+}
+for key in silenceKeys { defaults.removeObject(forKey: key) }
+print("PASS: per-chat settings and 64 silent-send combinations across two accounts")
+
 let journal = AyuJournal()
 let other = AyuJournal()
 let a = AyuJournal.Key(peer: 200, id: 8, global: true)
@@ -177,6 +224,20 @@ for (key, path) in AssistantAction.destinations {
     precondition(AssistantAction.parse("Открой " + key) == .section(path))
 }
 print("PASS: exported Telegram destinations and Ayu commands")
+for (request, expected) in [
+    ("Фам, поменяй имя на Саша", AssistantAction.firstName("Саша")),
+    ("Смени фамилию на Иванова", .lastName("Иванова")),
+    ("Поставь био: Ушла на обед!", .about("Ушла на обед!")),
+    ("Выключи призрака здесь", .accountGhost(false)),
+    ("Включи журнал текста", .option("журнал текста", true))
+] {
+    let command = AssistantAction.parse(request)
+    precondition(command == expected && command?.confirmation != nil)
+    for suggestion in ["Предложи ответ на сообщение", "Сократи текст", "Переведи на русский", "Объясни простыми словами"] {
+        precondition(AssistantAction.parse(suggestion + "\n«" + request + "»") == nil)
+    }
+}
+print("PASS: profile and privacy confirmations, quoted message prompts")
 defaults.set(true, forKey: AyuFlag.accountGhostKey(700))
 defaults.set(true, forKey: AyuFlag.silentGhost.key)
 for flag in [AyuFlag.noOnline, .noReads, .noStoriesRead, .noTyping, .noUpload] {
