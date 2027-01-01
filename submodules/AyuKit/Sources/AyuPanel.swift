@@ -81,6 +81,9 @@ private struct AssistantScreen: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var choosingFile = false
     @State private var appeared = false
+    @AppStorage("iosgram.femme.idle") private var idleEnabled = true
+    @State private var cue: TableReaction?
+    @State private var cueID = 0
     @State private var reaction = 0
     @StateObject private var microphone = AssistantMicrophone()
     @State private var dictated = false
@@ -106,6 +109,18 @@ private struct AssistantScreen: View {
             if model.scene != nil {
                 Button { typing = false; expanded.toggle() } label: {
                     Label(expanded ? "В полный рост" : "По пояс", systemImage: "person")
+                }
+            }
+            if model.supportsTable && !reduceMotion {
+                Menu("Реакции Фам") {
+                    Toggle("Сценки в ожидании", isOn: $idleEnabled)
+                    ForEach(TableReaction.allCases, id: \.self) { action in
+                        Button(action.rawValue) {
+                            typing = false
+                            cue = action
+                            cueID += 1
+                        }.disabled(!draft.isEmpty || microphone.busy || pending != nil || voice.speaking)
+                    }
                 }
             }
             Menu("Команды Telegram") {
@@ -200,7 +215,7 @@ private struct AssistantScreen: View {
                 #endif
                 if let avatar = model.scene, !settings {
                     ModelView(scene: avatar, speaking: voice.speaking, waiting: pending != nil, word: voice.word, shape: voice.shape,
-                              listening: microphone.recording, composing: typing, reaction: reaction, fullBody: !expanded && !acting, acting: acting, towardsLeft: left)
+                              listening: microphone.recording, composing: !draft.isEmpty, idleEnabled: idleEnabled && !settings && !choosingFile && confirmation == nil, reaction: reaction, cue: cue, cueID: cueID, fullBody: !expanded && !acting, acting: acting, towardsLeft: left)
                         .id(ObjectIdentifier(avatar))
                         .frame(width: width, height: height)
                         .offset(x: acting ? offsetX(width: width, area: area, left: left) : -width * 0.06,

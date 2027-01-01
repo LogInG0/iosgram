@@ -375,3 +375,36 @@ for fps in [24, 30, 60, 120] {
     }
 }
 print("PASS: entry, hold, hand to lips, settle without a repeated greeting")
+
+for fps in [24, 30, 60, 120] {
+    for cue in TableReaction.allCases {
+        var seen = false
+        for frame in 0...3 * fps {
+            let t = Double(frame) / Double(fps)
+            let pose = TablePose(cue, age: t)
+            let face = Performance().performing(pose).expression(RigMotion())
+            for value in [pose.hand, pose.fill, pose.sip, pose.prop, pose.raise, face.blink, face.rightBlink, face.jaw] {
+                precondition(value.isFinite && value >= 0 && value <= 1.001)
+            }
+            if pose.prop > 0.1 { precondition(pose.hand > 0.93) }
+            if abs(pose.head.x) + abs(pose.head.y) + abs(pose.head.z) > 0.051 { seen = true }
+            if t == 3 { precondition(pose.prop == 0 && pose.head == .zero) }
+        }
+        precondition(seen)
+    }
+    var director = IdleDirector()
+    for i in 0...fps * 25 {
+        let t = Double(i) / Double(fps)
+        let playing = director.sample(at: t, enabled: true, busy: t >= 6.7 && t < 19)
+        if t < 4.2 { precondition(playing.weight == 0) }
+        if t >= 6.46 && t < 6.69 { precondition(playing.prop == 1 && playing.sip > 0.97) }
+        if t > 7.6 && t < 24.3 { precondition(playing.prop == 0 && playing.hand == 0 && playing.weight == 0) }
+        if t > 24.95 { precondition(playing.weight > 0) }
+    }
+    var disabled = IdleDirector()
+    for i in 0...fps * 16 {
+        let value = disabled.sample(at: Double(i) / Double(fps), enabled: false, busy: false)
+        precondition(value.weight == 0)
+    }
+}
+print("PASS: ten skits, grip, sip, interruption, held draft and idle resumption at four frame rates")

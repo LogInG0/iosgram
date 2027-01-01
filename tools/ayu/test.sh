@@ -10,7 +10,7 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 if [[ "$mode" != ios ]]; then
   swiftc submodules/TelegramCore/Sources/Ayu/AyuOptions.swift \
-    submodules/AyuKit/Sources/{AssistantClient,AssistantAction,RigMotion,Performance,SecondaryMotion}.swift \
+    submodules/AyuKit/Sources/{AssistantClient,AssistantAction,RigMotion,Performance,SecondaryMotion,TableReactions}.swift \
     tools/ayu/main.swift -o "$work/check"
   "$work/check"
 fi
