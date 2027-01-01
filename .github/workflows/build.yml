@@ -8,13 +8,17 @@ on:
         description: Check sources, build for Simulator, or create an IPA for re-signing
         options: [check, simulator, template, ipa]
         default: check
+      intel_check:
+        type: boolean
+        description: Use the standard Intel Mac for isolated UI checks when arm64 capacity is limited
+        default: false
 
 permissions:
   contents: read
 
 jobs:
   ios:
-    runs-on: ${{ inputs.target == 'check' && 'macos-latest' || 'xcode-27' }}
+    runs-on: ${{ inputs.target == 'check' && (inputs.intel_check && 'macos-26-intel' || 'macos-latest') || 'xcode-27' }}
     timeout-minutes: 330
     steps:
       - uses: actions/checkout@v4
