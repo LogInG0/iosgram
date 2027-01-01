@@ -1,4 +1,4 @@
-name: iosgram iOS
+name: iosgram iOS (Intel fallback)
 
 on:
   workflow_dispatch:
@@ -6,19 +6,15 @@ on:
       target:
         type: choice
         description: Check sources, build for Simulator, or create an IPA for re-signing
-        options: [check, simulator, template, ipa]
+        options: [check, template]
         default: check
-      intel_check:
-        type: boolean
-        description: Use the standard Intel Mac for isolated UI checks when arm64 capacity is limited
-        default: false
 
 permissions:
   contents: read
 
 jobs:
   ios:
-    runs-on: ${{ inputs.target == 'check' && (inputs.intel_check && 'macos-26-intel' || 'macos-latest') || 'xcode-27' }}
+    runs-on: macos-26-intel
     timeout-minutes: 330
     steps:
       - uses: actions/checkout@v4
@@ -170,7 +166,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: inputs.target == 'template'
         with:
-          name: iosgram-offline-template
+          name: iosgram-offline-template-xcode26
           path: bazel-bin/Telegram/Telegram.ipa
           retention-days: 3
           if-no-files-found: error
