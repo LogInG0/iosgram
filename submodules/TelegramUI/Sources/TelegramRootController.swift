@@ -156,9 +156,9 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
         guard let tabs = self.rootTabController as? TabBarControllerImpl, tabs.view.window != nil else { return nil }
         let controller: ViewController?
         switch action {
-        case .settings, .editProfile, .birthday, .photos, .appIcon: controller = self.getSettingsController()
+        case .settings, .editProfile, .birthday, .photos, .appIcon, .section: controller = self.getSettingsController()
         case .contacts: controller = self.getContactsController()
-        case .chats, .search, .compose: controller = self.getChatsController()
+        case .chats, .search, .compose, .searchFor, .saved: controller = self.getChatsController()
         default: return nil
         }
         guard let controller, let frame = tabs.frameForControllerTab(controller: controller) else { return nil }
@@ -174,19 +174,25 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
         case .contacts: self.openContacts()
         case .search: self.openChatsController(activateSearch: true)
         case .compose: self.openChats(); self.openRootCompose()
+        case .searchFor(let query): self.openChatsController(activateSearch: true, query: query)
+        case .saved:
+            self.context.sharedContext.navigateToChatController(NavigateToChatControllerParams(navigationController: self, context: self.context, chatLocation: .peer(self.context.account.peerId), keepStack: .always))
+        case .camera: self.openRootCamera()
+        case .section(let path):
+            guard AssistantAction.destinations.values.contains(path) else { done("Раздел недоступен."); return }
+            self.openSettings(edit: false)
+            handleSettingsPathUrl(context: self.context, path: path, navigationController: self)
         case .appIcon: self.openAppIcon()
         case .birthday: self.openSettings(edit: false); self.openBirthdaySetup()
         case .photos: self.openSettings(edit: false); self.openAvatars()
+        case let .accountGhost(enabled):
+            let account = self.context.account.peerId.toInt64()
+            UserDefaults.standard.set(enabled, forKey: AyuFlag.accountGhostKey(account))
+            NotificationCenter.default.post(name: AyuFlag.changed, object: nil)
+            done(!enabled && AyuFlag.ghost.enabled ? "Общий режим призрака всё ещё включён." : "Настройка аккаунта сохранена.")
+            return
         case let .option(name, enabled):
-            let options: [String: (AyuFlag, Bool)] = [
-                "режим призрака": (.ghost, false), "призрака": (.ghost, false),
-                "режим стримера": (.streamer, false), "тихую отправку": (.silent, false),
-                "секунды": (.seconds, false), "счетчики": (.hideBadges, true), "истории": (.hideStories, true),
-                "хвостики": (.noTails, true), "быструю пересылку": (.noFastShare, true),
-                "реакции в группах": (.noGroupReactions, true), "реакции в каналах": (.noChannelReactions, true),
-                "реакции в личке": (.noPrivateReactions, true), "моноширинный шрифт": (.mono, false)
-            ]
-            guard let (flag, invert) = options[name] else { done("Команда недоступна."); return }
+            guard let (flag, invert) = AssistantAction.options[name] else { done("Команда недоступна."); return }
             UserDefaults.standard.set(enabled != invert, forKey: flag.key)
             NotificationCenter.default.post(name: AyuFlag.changed, object: nil)
             done("Настройка сохранена. Для обновления старых сообщений может понадобиться перезапуск.")

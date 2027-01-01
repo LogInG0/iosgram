@@ -6936,7 +6936,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
             context.sharedContext.applicationBindings.chatReadsHeld,
             AyuFlag.changes
         ) |> map { inForeground, globallyEnabled, hasBrowserOrWebAppInFront, chatReadsHeld, _ in
-            return !AyuFlag.noReads.suppressed && !AyuFlag.privateChat(account: ayuAccount, peer: ayuReadPeer) && inForeground && globallyEnabled && !hasBrowserOrWebAppInFront && !chatReadsHeld
+            return !AyuFlag.noReads.suppressed(account: ayuAccount) && !AyuFlag.privateChat(account: ayuAccount, peer: ayuReadPeer) && inForeground && globallyEnabled && !hasBrowserOrWebAppInFront && !chatReadsHeld
         } |> deliverOnMainQueue).startStrict(next: { [weak self] value in
             if let strongSelf = self, strongSelf.canReadHistoryValue != value {
                 strongSelf.canReadHistoryValue = value

@@ -19,6 +19,18 @@ public enum AyuFlag: String, CaseIterable {
     public static let deletedLabelKey = "ayu.v1.deletedLabel"
     public static let editedLabelKey = "ayu.v1.editedLabel"
 
+    public static func accountGhostKey(_ account: Int64) -> String {
+        "ayu.ghost.account.\(account)"
+    }
+
+    public static func ghostActive(account: Int64) -> Bool {
+        ghost.enabled || UserDefaults.standard.bool(forKey: accountGhostKey(account))
+    }
+
+    public func suppressed(account: Int64) -> Bool {
+        enabled || Self.ghostActive(account: account)
+    }
+
     public static func chatPrivacyKey(account: Int64, peer: Int64) -> String {
         "ayu.private.\(account).\(peer)"
     }
@@ -29,7 +41,7 @@ public enum AyuFlag: String, CaseIterable {
     }
 
     public static func silentSend(account: Int64, peer: Int64?) -> Bool {
-        silent.enabled || (silentGhost.enabled && (ghost.enabled || privateChat(account: account, peer: peer)))
+        silent.enabled || (silentGhost.enabled && (ghostActive(account: account) || privateChat(account: account, peer: peer)))
     }
 
     public static let filtersKey = "ayu.v1.filters"
@@ -84,7 +96,10 @@ public final class AyuJournal {
 
     private var settingsObserver: NSObjectProtocol?
 
-    public init() {
+    public let account: Int64?
+
+    public init(account: Int64? = nil) {
+        self.account = account
         settingsObserver = NotificationCenter.default.addObserver(forName: AyuFlag.changed, object: nil, queue: nil) { [weak self] _ in
             if !AyuFlag.saveHistory.enabled { self?.clear() }
         }

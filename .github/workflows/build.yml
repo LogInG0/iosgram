@@ -92,7 +92,8 @@ jobs:
             config=build-system/appstore-configuration.json
             mode=debug_sim_arm64
           fi
-          python3 -u build-system/Make/Make.py --cacheDir="$HOME/telegram-bazel-cache" build \
+          df -h .
+          python3 -u build-system/Make/Make.py build \
             --configurationPath="$config" --codesigningInformationPath=build-system/fake-codesigning \
             --configuration="$mode" --buildNumber="$GITHUB_RUN_NUMBER"
 

@@ -88,6 +88,11 @@ private struct AssistantScreen: View {
                     Label(expanded ? "По пояс" : "В полный рост", systemImage: "person")
                 }
             }
+            Menu("Команды Telegram") {
+                ForEach(["Открой настройки", "Открой мой профиль", "Открой избранное", "Открой уведомления", "Открой оформление", "Открой хранилище", "Включи призрака здесь"], id: \.self) { title in
+                    Button(title) { draft = title; typing = true }
+                }
+            }.disabled(!draft.isEmpty || microphone.busy || pending != nil)
             if voice.speaking { Button("Остановить речь") { voice.stop() } }
             if history.isEmpty && source == nil && draft.isEmpty {
                 Button("Ответить") { draft = "Предложи ответ на сообщение\n"; typing = true }
@@ -382,7 +387,8 @@ private struct AssistantScreen: View {
     }
 
     private func beginAction(_ command: AssistantAction) {
-        guard let perform, !executing else { return }
+        guard !executing else { return }
+        guard let perform else { problem = "Команды доступны внутри Telegram."; return }
         executing = true
         voice.stop()
         problem = nil
@@ -423,6 +429,7 @@ private struct AssistantScreen: View {
         guard !prompt.isEmpty else { return }
         status = nil
         if let command = AssistantAction.parse(prompt) {
+            dictated = false
             typing = false
             if command.confirmation == nil { beginAction(command) } else { confirmation = command }
             return

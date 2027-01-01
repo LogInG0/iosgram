@@ -166,3 +166,27 @@ for id in Array(223...296) + Array(56...91) {
     }
 }
 print("PASS: hair strands, 16 skirt panels and 10 tail joints across the loop seam")
+precondition(AssistantAction.parse("Открой чёрный список") == .section("privacy/blocked"))
+precondition(AssistantAction.parse("Найди в чатах Подъезд") == .searchFor("Подъезд"))
+precondition(AssistantAction.parse("открой избранное") == .saved)
+for key in AssistantAction.options.keys {
+    precondition(AssistantAction.parse("Включи " + key) == .option(key, true))
+    precondition(AssistantAction.parse("Выключи " + key)?.confirmation != nil)
+}
+for (key, path) in AssistantAction.destinations {
+    precondition(AssistantAction.parse("Открой " + key) == .section(path))
+}
+print("PASS: exported Telegram destinations and Ayu commands")
+defaults.set(true, forKey: AyuFlag.accountGhostKey(700))
+defaults.set(true, forKey: AyuFlag.silentGhost.key)
+for flag in [AyuFlag.noOnline, .noReads, .noStoriesRead, .noTyping, .noUpload] {
+    precondition(flag.suppressed(account: 700) && !flag.suppressed(account: 701))
+}
+precondition(AyuFlag.silentSend(account: 700, peer: 800))
+precondition(!AyuFlag.silentSend(account: 701, peer: 800))
+defaults.removeObject(forKey: AyuFlag.accountGhostKey(700))
+defaults.removeObject(forKey: AyuFlag.silentGhost.key)
+print("PASS: account-specific ghost controls and silent mode")
+precondition(AssistantAction.parse("Фам, пожалуйста, открой настройки") == .settings)
+precondition(AssistantAction.parse("Включи призрака здесь") == .accountGhost(true))
+precondition(AssistantAction.accountGhost(true).confirmation != nil)

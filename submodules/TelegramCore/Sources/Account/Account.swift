@@ -1241,7 +1241,7 @@ public enum NetworkSpeedLimitedEvent {
 }
 
 public class Account {
-    public let ayuJournal = AyuJournal()
+    public let ayuJournal: AyuJournal
     static let sharedQueue = Queue(name: "Account-Shared")
     
     public let id: AccountRecordId
@@ -1361,6 +1361,7 @@ public class Account {
         self.network = network
         self.networkArguments = networkArguments
         self.peerId = peerId
+        self.ayuJournal = AyuJournal(account: peerId.toInt64())
         
         self.auxiliaryMethods = auxiliaryMethods
         self.supplementary = supplementary
@@ -1410,7 +1411,7 @@ public class Account {
         
         self.contactSyncManager = ContactSyncManager(postbox: postbox, network: network, accountPeerId: peerId, stateManager: self.stateManager)
         self.localInputActivityManager = PeerInputActivityManager()
-        self.accountPresenceManager = AccountPresenceManager(shouldKeepOnlinePresence: self.shouldKeepOnlinePresence.get(), network: network)
+        self.accountPresenceManager = AccountPresenceManager(account: peerId.toInt64(), shouldKeepOnlinePresence: self.shouldKeepOnlinePresence.get(), network: network)
         #if os(iOS)
         // iOS only for now: the Rust engine is the macOS default, and its online keepalive cadence
         // (pings every 1-2 s while the account is in front) has not been measured there.

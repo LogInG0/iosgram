@@ -146,9 +146,9 @@ private func requestActivity(postbox: Postbox, network: Network, accountPeerId: 
         let localPrivacy = AyuFlag.privateChat(account: accountPeerId.toInt64(), peer: peerId.toInt64())
         switch activity {
         case .uploadingFile, .uploadingPhoto, .uploadingVideo, .uploadingInstantVideo:
-            if localPrivacy || AyuFlag.noUpload.suppressed { return .complete() }
+            if localPrivacy || AyuFlag.noUpload.suppressed(account: accountPeerId.toInt64()) { return .complete() }
         case .typingText, .recordingVoice, .recordingInstantVideo, .choosingSticker, .playingGame:
-            if localPrivacy || AyuFlag.noTyping.suppressed { return .complete() }
+            if localPrivacy || AyuFlag.noTyping.suppressed(account: accountPeerId.toInt64()) { return .complete() }
         default:
             break
         }

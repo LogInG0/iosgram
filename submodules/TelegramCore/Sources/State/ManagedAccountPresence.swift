@@ -18,12 +18,12 @@ private final class AccountPresenceManagerImpl {
     
     private var wasOnline: Bool = false
     
-    init(queue: Queue, shouldKeepOnlinePresence: Signal<Bool, NoError>, network: Network) {
+    init(queue: Queue, account: Int64, shouldKeepOnlinePresence: Signal<Bool, NoError>, network: Network) {
         self.queue = queue
         self.network = network
         
         self.shouldKeepOnlinePresenceDisposable = (combineLatest(shouldKeepOnlinePresence, AyuFlag.changes)
-        |> map { online, _ in online && !AyuFlag.noOnline.suppressed }
+        |> map { online, _ in online && !AyuFlag.noOnline.suppressed(account: account) }
         |> distinctUntilChanged
         |> deliverOn(self.queue)).start(next: { [weak self] value in
             guard let `self` = self else {
@@ -78,10 +78,10 @@ final class AccountPresenceManager {
     private let queue = Queue()
     private let impl: QueueLocalObject<AccountPresenceManagerImpl>
     
-    init(shouldKeepOnlinePresence: Signal<Bool, NoError>, network: Network) {
+    init(account: Int64, shouldKeepOnlinePresence: Signal<Bool, NoError>, network: Network) {
         let queue = self.queue
         self.impl = QueueLocalObject(queue: self.queue, generate: {
-            return AccountPresenceManagerImpl(queue: queue, shouldKeepOnlinePresence: shouldKeepOnlinePresence, network: network)
+            return AccountPresenceManagerImpl(queue: queue, account: account, shouldKeepOnlinePresence: shouldKeepOnlinePresence, network: network)
         })
     }
     

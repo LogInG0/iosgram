@@ -28,7 +28,8 @@ struct AyuSettings: View {
                 }
                 ModelSettings(model: model)
                 Section {
-                    OptionRow(.ghost, "Режим призрака")
+                    OptionRow(.ghost, "Призрак для всех аккаунтов")
+                    if let account = journal.account { AccountPrivacyRow(account: account) }
                     OptionRow(.noReads, "Не отмечать чат прочитанным")
                     OptionRow(.noStoriesRead, "Не отмечать просмотр историй")
                     OptionRow(.noOnline, "Не объявлять статус онлайн")
@@ -37,7 +38,7 @@ struct AyuSettings: View {
                     OptionRow(.silent, "Всегда отправлять без звука")
                     OptionRow(.silentGhost, "Без звука в режиме призрака")
                 } header: { Text("Приватность") } footer: {
-                    Text("Призрак включает пять опций под ним. Действует на все аккаунты здесь. Ручные действия, ответы и другие устройства могут показать активность. Анонимность не гарантируется.")
+                    Text("Призрак скрывает пять видов активности. Общий режим действует и при выключенном переключателе аккаунта. Ручные действия, ответы и другие устройства могут показать активность. Анонимность не гарантируется.")
                 }
                 Section("Скрыть кнопки ввода") {
                     OptionRow(.noMic, "Микрофон и видеосообщения")
@@ -90,6 +91,17 @@ struct AyuSettings: View {
             .navigationTitle("Femme Soule и Ayu")
             .toolbar { Button("Готово") { dismiss() } }
         }.navigationViewStyle(.stack)
+    }
+}
+
+private struct AccountPrivacyRow: View {
+    @AppStorage private var enabled: Bool
+    init(account: Int64) {
+        _enabled = AppStorage(wrappedValue: false, AyuFlag.accountGhostKey(account))
+    }
+    var body: some View {
+        Toggle("Призрак для этого аккаунта", isOn: $enabled)
+            .onChange(of: enabled) { _ in NotificationCenter.default.post(name: AyuFlag.changed, object: nil) }
     }
 }
 
