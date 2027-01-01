@@ -61,14 +61,25 @@ final class ArmRig {
         simd_quatf(ix: 0.06847, iy: 0.06219, iz: -0.02349, r: 0.99544)
     ]
 
+    private static let heart = [
+        simd_quatf(ix: -0.07362, iy: 0.05286, iz: 0.05096, r: 0.99458),
+        simd_quatf(ix: -0.68504, iy: 0.57606, iz: 0.17970, r: 0.40815),
+        simd_quatf(ix: 0.21650, iy: 0.54547, iz: -0.19730, r: 0.78528)
+    ]
+    private static let embrace = [
+        simd_quatf(ix: -0.44651, iy: 0.32421, iz: -0.47068, r: 0.68846),
+        simd_quatf(ix: -0.26787, iy: 0.22525, iz: -0.02300, r: 0.93647),
+        simd_quatf(ix: 0.25624, iy: -0.27693, iz: -0.01797, r: 0.92592)
+    ]
+
     /// Aim each segment in its parent's coordinates. Cuffs follow the forearm.
     func pose(time: Float, beat: Float, reach: Float, press: Float, towardsLeft: Bool, pose: Performance) {
         let left = sign > 0
         let blend: Float = left == towardsLeft ? reach : 0
         let rest: [Vector] = [
-            Vector(0.49 + 0.14 * beat, -1, 0.16),
-            Vector(0.42 - 0.38 * beat, -0.95 + 0.41 * beat, 0.52 + 0.36 * beat),
-            Vector(0.27 - 0.35 * beat, -0.9 + 0.62 * beat, 0.39 + 0.55 * beat)
+            Vector(left ? 0.49 + 0.14 * beat : 0.29, -1, 0.16),
+            left ? Vector(0.42 - 0.38 * beat, -0.95 + 0.41 * beat, 0.52 + 0.36 * beat) : Vector(0.04, -1, 0.24),
+            left ? Vector(0.27 - 0.35 * beat, -0.9 + 0.62 * beat, 0.39 + 0.55 * beat) : Vector(0.01, -1, 0.20)
         ]
         let extended = [Vector(0.62, -0.85, 0.16), Vector(0.47, -0.75 + 0.24 * press, 0.50 + 0.52 * press),
                         Vector(0.59, -0.27 - 0.12 * press, 0.82)]
@@ -86,7 +97,12 @@ final class ArmRig {
                 if k > 0 { target = target * simd_quatf(angle: Float(pose.flutter) * (k == 2 ? 1 : 0.26), axis: Vector(0, 0, 1)) }
                 target = simd_slerp(target, Self.chin[k], Float(pose.ponder))
                 target = simd_slerp(target, Self.palm[k], Float(pose.offer))
+                target = simd_slerp(target, Self.heart[k], Float(pose.delight))
             }
+            let open = Self.embrace[k].vector
+            let mirror: Float = left ? -1 : 1
+            let goal = simd_quatf(ix: open.x, iy: open.y * mirror, iz: open.z * mirror, r: open.w)
+            target = simd_slerp(target, goal, Float(pose.hug))
             joint.simdOrientation = target.normalized
         }
         for (index, finger) in fingers.enumerated() {

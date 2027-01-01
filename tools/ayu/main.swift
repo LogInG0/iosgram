@@ -305,3 +305,32 @@ for fps in [24, 30, 60, 120] {
     precondition(changed.count == 30)
 }
 print("PASS: reaction transitions and independent motion of 30 finger joints at four frame rates")
+
+for fps in [24, 30, 60, 120] {
+    var pose = Performance()
+    var release = GestureRelease()
+    release.hold(yaw: -2.83, reach: 1)
+    let step = 1.0 / Double(fps)
+    var last = -2.83
+    for i in 0..<(8 * fps) {
+        let t = Double(i) * step
+        let result = release.advance(dt: step)
+        precondition(result.yaw <= 0 && result.yaw >= last && result.yaw - last < 8 * step)
+        if i >= fps { precondition(result.reach == 0 && result.yaw == 0) }
+        last = result.yaw
+        pose.update(time: t, dt: step, tapAge: 100, wordAge: 100, listening: false, composing: false,
+                    thinking: false, speaking: false, acting: false, towardsLeft: false,
+                    responseAge: t >= 2 ? t - 2 : 100, hugAge: t >= 4 ? t - 4 : 100)
+        precondition(pose.wave == 0 && abs(pose.offset.x) <= 0.0061)
+        if t < 2 { precondition(pose.delight == 0 && pose.hug == 0 && pose.head == SIMD3(0, -0.046, 0)) }
+        if i == 5 * fps / 2 { precondition(pose.delight > 0.95 && pose.squeeze > 0.99 && pose.hug == 0) }
+        if i == 5 * fps { precondition(pose.hug > 0.99 && pose.laugh > 0.65) }
+        if i == 7 * fps { precondition(pose.hug < 0.001 && pose.delight < 0.001) }
+    }
+}
+precondition(Articulation("о").sample(at: 0.08).round > 0.9)
+precondition(Articulation("а").sample(at: 0.08).open > Articulation("и").sample(at: 0.08).open)
+precondition(Articulation("Пока").sample(at: 0.02).open == 0)
+precondition(Articulation("Пока").sample(at: 0.26).round == 0)
+precondition(Articulation("Пока").sample(at: 1).open == 0)
+print("PASS: steady idle, smile and embrace cues, smooth return and vowel articulation")

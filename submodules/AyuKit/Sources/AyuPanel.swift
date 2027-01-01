@@ -168,7 +168,7 @@ private struct AssistantScreen: View {
                 VStack(alignment: .leading, spacing: 0) {
                     HStack(alignment: .bottom, spacing: 4) {
                         if let avatar = model.scene, !settings {
-                            ModelView(scene: avatar, speaking: voice.speaking, waiting: pending != nil, word: voice.word,
+                            ModelView(scene: avatar, speaking: voice.speaking, waiting: pending != nil, word: voice.word, shape: voice.shape,
                                       listening: microphone.recording, composing: typing, reaction: reaction, fullBody: expanded && !acting, acting: acting, towardsLeft: left)
                                 .id(ObjectIdentifier(avatar))
                                 .frame(width: width, height: height)
@@ -176,6 +176,7 @@ private struct AssistantScreen: View {
                                 .offset(x: offsetX(width: width, area: area, left: left),
                                         y: appeared || reduceMotion ? 0 : height)
                                 .accessibilityLabel("Femme Soule, трёхмерная модель")
+                                .accessibilityHint("Коснитесь для приветствия или удерживайте для объятия")
                         }
                         if showDialog {
                             conversation

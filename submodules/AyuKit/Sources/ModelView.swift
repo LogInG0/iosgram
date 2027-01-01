@@ -123,6 +123,9 @@ final class RigDriver: NSObject, SCNSceneRendererDelegate {
         var waiting = false
         var still = false
         var word = 0
+        var shape = Articulation("")
+        var responseTime = -100.0
+        var hugTime = -100.0
         var wordTime: Double = -100
         var tapTime: Double = -100
         var x = 0.0
@@ -131,6 +134,7 @@ final class RigDriver: NSObject, SCNSceneRendererDelegate {
     private let lock = NSLock()
     private var input = Input()
     private var previous: Double = 0
+    private var release = GestureRelease()
     private var motion = RigMotion()
     private var performance = Performance()
     private var sliders: [(SCNNode, SCNVector3, String)] = []
@@ -179,7 +183,7 @@ final class RigDriver: NSObject, SCNSceneRendererDelegate {
                 let len = simd_length(node.simdPosition)
                 if len > 0.00001 { unit = len / 0.035556 }
             }
-            if ["fsblink", "fsrblink", "fsspeak", "fsbrowlift", "fsrbrowlift", "fssmileup"].contains(where: { name.hasPrefix($0) }) {
+            if ["fsblink", "fsrblink", "fsspeak", "fsbrowlift", "fsrbrowlift", "fssmileup", "fsround"].contains(where: { name.hasPrefix($0) }) {
                 sliders.append((node, node.position, name))
             }
             if ["head", "lefteye", "righteye", "eyel", "eyer", "hair", "hairl", "hairr", "jaw", "chest", "spine2", "upperarml", "upperarmr", "elbowl", "elbowr"].contains(name) || name.hasPrefix("hairstrand") || name.hasPrefix("tail2") || ["n155","n156","n157","n159","n160","n161","n163","n164","n165"].contains(name) {
@@ -219,7 +223,7 @@ final class RigDriver: NSObject, SCNSceneRendererDelegate {
         camera.camera?.orthographicScale = scale * (full ? 1 : 0.54)
     }
 
-    func set(speaking: Bool, waiting: Bool, still: Bool, word: Int, listening: Bool, composing: Bool, reaction: Int, acting: Bool, towardsLeft: Bool) {
+    func set(speaking: Bool, waiting: Bool, still: Bool, word: Int, shape: Articulation, listening: Bool, composing: Bool, reaction: Int, acting: Bool, towardsLeft: Bool) {
         lock.lock()
         defer { lock.unlock() }
         if acting && !input.acting { input.turnTime = CACurrentMediaTime() }
@@ -229,18 +233,24 @@ final class RigDriver: NSObject, SCNSceneRendererDelegate {
         input.composing = composing
         if input.reaction != reaction {
             input.reaction = reaction
-            input.tapTime = CACurrentMediaTime()
-            input.x = 0.33
-            input.y = 0.14
+            input.responseTime = CACurrentMediaTime()
         }
         input.speaking = speaking
         input.waiting = waiting
         input.still = still
         if !speaking { input.wordTime = -100 }
         if speaking && (input.word != word || input.wordTime < 0) {
+            input.shape = shape
             input.word = word
             input.wordTime = CACurrentMediaTime()
         }
+    }
+
+    @objc func hold(_ sender: UILongPressGestureRecognizer) {
+        guard sender.state == .began else { return }
+        lock.lock()
+        input.hugTime = CACurrentMediaTime()
+        lock.unlock()
     }
 
     @objc func tap(_ sender: UITapGestureRecognizer) {
@@ -260,7 +270,7 @@ final class RigDriver: NSObject, SCNSceneRendererDelegate {
         let clock = CACurrentMediaTime()
         if start == nil { start = clock }
         let elapsed = clock - (start ?? clock)
-        let age = min(elapsed, clock - current.tapTime)
+        let age = clock - current.tapTime
         let strength = max(0, min(1, 2 - age))
         if current.still {
             motion = RigMotion()
@@ -268,9 +278,10 @@ final class RigDriver: NSObject, SCNSceneRendererDelegate {
         } else {
             performance.update(time: elapsed, dt: time - previous, tapAge: age, wordAge: clock - current.wordTime,
                                listening: current.listening, composing: current.composing, thinking: current.waiting,
-                               speaking: current.speaking, acting: current.acting, towardsLeft: current.towardsLeft)
+                               speaking: current.speaking, acting: current.acting, towardsLeft: current.towardsLeft,
+                               responseAge: clock - current.responseTime, hugAge: clock - current.hugTime)
             motion.update(time: elapsed, dt: time - previous, lookX: current.x * strength + (current.listening ? 0.46 : 0), lookY: current.y * strength + (current.composing ? 0.59 : 0),
-                          tapAge: age, wordAge: clock - current.wordTime, thinking: current.waiting, speaking: current.speaking)
+                          tapAge: age, wordAge: clock - current.wordTime, thinking: current.waiting, speaking: current.speaking, articulation: current.shape)
         }
         let expression = performance.expression(motion)
         let deltaTime = time - previous
@@ -281,9 +292,11 @@ final class RigDriver: NSObject, SCNSceneRendererDelegate {
             towardsLeft = current.towardsLeft
             returningFrom = gesture.yaw * (towardsLeft ? -1 : 1)
             returningReach = Float(gesture.reach)
+            release.hold(yaw: returningFrom, reach: gesture.reach)
         } else {
-            returningReach *= Float(exp(-max(0, min(0.1, deltaTime)) * 9))
-            returningFrom *= exp(-max(0, min(0.1, deltaTime)) * 7)
+            let returning = release.advance(dt: deltaTime)
+            returningReach = Float(returning.reach)
+            returningFrom = returning.yaw
         }
         pivot?.eulerAngles.y = Float(returningFrom)
         let dt = max(0.001, min(0.1, deltaTime))
@@ -300,6 +313,8 @@ final class RigDriver: NSObject, SCNSceneRendererDelegate {
         for (node, _, name) in sliders {
             var position = SCNVector3Zero
             let offset = expression.faceOffset(name)
+            if name == "fsroundleft" { position.x = unit * Float(expression.rounding) * 0.02 }
+            if name == "fsroundright" { position.x = -unit * Float(expression.rounding) * 0.02 }
             position.y += unit * Float(offset.y)
             position.z += unit * Float(offset.z)
             node.position = position
@@ -344,12 +359,12 @@ final class RigDriver: NSObject, SCNSceneRendererDelegate {
             node.eulerAngles = angles
         }
         if !arms.isEmpty, let pivot {
-            let beat = 0.24 + 0.2 * sin(elapsed * 2.36) + 0.37 * motion.jaw + 0.57 * wave
+            let beat = 0.25 + 0.02 * sin(elapsed * 1.57)
             for arm in arms {
                 arm.pose(time: Float(motionTime), beat: current.still ? 0.24 : Float(beat), reach: returningReach,
                          press: Float(gesture.press), towardsLeft: towardsLeft, pose: performance)
             }
-            pivot.simdPosition = basePivot + SIMD3<Float>(performance.offset) * unit
+            pivot.simdPosition = basePivot + SIMD3<Float>(performance.offset) * Float((initialCamera?.1 ?? 1.085) / 1.085)
             if gesture.press > 0, let camera = renderer.pointOfView, let lens = camera.camera {
                 let tip = arms[towardsLeft ? 0 : 1].contact(in: pivot, unit: unit)
                 let size = renderer.currentViewport.size
@@ -388,6 +403,7 @@ struct ModelView: UIViewRepresentable {
     let speaking: Bool
     let waiting: Bool
     let word: Int
+    let shape: Articulation
     let listening: Bool
     let composing: Bool
     let reaction: Int
@@ -409,13 +425,17 @@ struct ModelView: UIViewRepresentable {
         view.autoenablesDefaultLighting = true
         view.preferredFramesPerSecond = ProcessInfo.processInfo.isLowPowerModeEnabled ? 30 : 60
         view.delegate = context.coordinator
-        view.addGestureRecognizer(UITapGestureRecognizer(target: context.coordinator, action: #selector(RigDriver.tap(_:))))
+        let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(RigDriver.tap(_:)))
+        let hold = UILongPressGestureRecognizer(target: context.coordinator, action: #selector(RigDriver.hold(_:)))
+        tap.require(toFail: hold)
+        view.addGestureRecognizer(hold)
+        view.addGestureRecognizer(tap)
         return view
     }
 
     func updateUIView(_ view: SCNView, context: Context) {
         context.coordinator.frame(view.pointOfView, full: fullBody)
-        context.coordinator.set(speaking: speaking, waiting: waiting, still: still, word: word, listening: listening, composing: composing, reaction: reaction, acting: acting, towardsLeft: towardsLeft)
+        context.coordinator.set(speaking: speaking, waiting: waiting, still: still, word: word, shape: shape, listening: listening, composing: composing, reaction: reaction, acting: acting, towardsLeft: towardsLeft)
         view.isPlaying = phase == .active && !still
         view.setNeedsDisplay()
     }
