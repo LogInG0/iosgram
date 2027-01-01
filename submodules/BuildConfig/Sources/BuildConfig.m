@@ -131,8 +131,20 @@ API_AVAILABLE(ios(10))
 - (instancetype _Nonnull)initWithBaseAppBundleId:(NSString * _Nonnull)baseAppBundleId {
     self = [super init];
     if (self != nil) {
+#if defined(APP_CONFIG_API_ID) && APP_CONFIG_API_ID == 0
+        // A credentials-free build can be personalized offline before signing.
+        NSURL *app = NSBundle.mainBundle.bundleURL;
+        if ([app.pathExtension isEqualToString:@"appex"]) {
+            app = app.URLByDeletingLastPathComponent.URLByDeletingLastPathComponent;
+        }
+        NSData *data = [NSData dataWithContentsOfURL:[app URLByAppendingPathComponent:@"iosgram.plist"]];
+        NSDictionary *settings = data ? [NSPropertyListSerialization propertyListWithData:data options:NSPropertyListImmutable format:NULL error:NULL] : nil;
+        _apiId = [settings[@"apiId"] intValue];
+        _apiHash = settings[@"apiHash"] ?: @"";
+#else
         _apiId = APP_CONFIG_API_ID;
         _apiHash = @(APP_CONFIG_API_HASH);
+#endif
         
         _dataDict = [[NSMutableDictionary alloc] init];
         

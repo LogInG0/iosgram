@@ -9,6 +9,7 @@ import tempfile
 import zipfile
 
 from configure import configuration
+from personalize import personalize
 
 
 def check():
@@ -41,6 +42,16 @@ def check():
                                     "0", "--decrypt", encrypted], env=env, input=password.encode() + b"\n",
                                    check=True, capture_output=True)
         assert decrypted.stdout == archive.read_bytes()
+        with zipfile.ZipFile(archive, "w") as file:
+            file.writestr("Payload/Telegram.app/Info.plist", plistlib.dumps(
+                dict(CFBundleDisplayName="iosgram", CFBundleExecutable="Fixture")))
+            file.writestr("Payload/Telegram.app/Fixture", b"offline iosgram.plist fixture")
+        result = Path(work) / "personalized.zip"
+        personalize(archive, result, credentials["TG_API_ID"], credentials["TG_API_HASH"])
+        with zipfile.ZipFile(result) as file:
+            values = plistlib.loads(file.read("Payload/Telegram.app/iosgram.plist"))
+            assert values == dict(apiId=123, apiHash=credentials["TG_API_HASH"])
+        assert not result.stat().st_mode & 0o077
     print("PASS: credential checks, app name, GPG round trip with disposable ZIP")
 
 

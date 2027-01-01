@@ -16,7 +16,12 @@ final class LocalModel: ObservableObject {
         .appendingPathComponent("UserAvatar.usdz")
 
     init() {
-        if FileManager.default.fileExists(atPath: file.path) { load(file, save: false) }
+        if FileManager.default.fileExists(atPath: file.path) {
+            load(file, save: false)
+        } else if !UserDefaults.standard.bool(forKey: "iosgram.hideDefaultModel"),
+                  let bundled = Bundle.main.url(forResource: "Femme-Soule-iosgram", withExtension: "usdz") {
+            load(bundled, save: false)
+        }
     }
 
     func load(_ source: URL, save: Bool) {
@@ -78,6 +83,7 @@ final class LocalModel: ObservableObject {
     func clear() {
         do {
             if FileManager.default.fileExists(atPath: file.path) { try FileManager.default.removeItem(at: file) }
+            UserDefaults.standard.set(true, forKey: "iosgram.hideDefaultModel")
             details = ""
             scene = nil
             issue = nil
