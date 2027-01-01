@@ -1,4 +1,5 @@
 import SceneKit
+import UIKit
 import simd
 
 /// The normalized local axes and rest vectors are specific to the animated USDZ.
@@ -35,6 +36,9 @@ final class ArmRig {
     }
 
     func reset() {
+        glass?.removeFromParentNode()
+        glass = nil
+        juice = nil
         for (node, base) in original { node.simdOrientation = base }
     }
 
@@ -78,8 +82,66 @@ final class ArmRig {
         simd_quatf(ix: 0.22542, iy: 0.30206, iz: -0.11428, r: 0.91918)
     ]
 
+    private static let cheers = [
+        simd_quatf(ix: -0.23916, iy: 0.17372, iz: -0.26540, r: 0.91771),
+        simd_quatf(ix: -0.91578, iy: 0.09264, iz: 0.00935, r: 0.39073),
+        simd_quatf(ix: 0.27655, iy: -0.54088, iz: 0.21033, r: 0.76599)
+    ]
+    private static let drink = [
+        simd_quatf(ix: -0.45880, iy: 0.33233, iz: -0.30946, r: 0.76374),
+        simd_quatf(ix: -0.86074, iy: 0.26627, iz: -0.00822, r: 0.43378),
+        simd_quatf(ix: 0.22033, iy: -0.38735, iz: 0.40675, r: 0.79748)
+    ]
+
+    private static let pickup = [
+        simd_quatf(ix: -0.02138, iy: 0.01687, iz: -0.31050, r: 0.95018),
+        simd_quatf(ix: -0.30648, iy: -0.39595, iz: 0.03124, r: 0.86505),
+        simd_quatf(ix: -0.27546, iy: 0.06931, iz: 0.47309, r: 0.83397)
+    ]
+
+    private var glass: SCNNode?
+    private var juice: SCNNode?
+
+    private func updateGlass(_ cue: TablePose) {
+        guard sign < 0 else { return }
+        guard cue.prop > 0 else { glass?.isHidden = true; return }
+        if glass == nil {
+            let holder = SCNNode()
+            let unit = simd_length(hand.simdPosition) / 0.11498
+            holder.simdPosition = Vector(-0.018, -0.049, 0) * unit
+            holder.eulerAngles.x = .pi / 2
+            holder.simdScale = Vector(repeating: unit)
+            func add(_ geometry: SCNGeometry, y: Float, color: UIColor) -> SCNNode {
+                let part = SCNNode(geometry: geometry)
+                let material = SCNMaterial()
+                material.diffuse.contents = color
+                material.lightingModel = .blinn
+                material.specular.contents = UIColor.white
+                geometry.materials = [material]
+                part.position.y = y
+                holder.addChildNode(part)
+                return part
+            }
+            let gold = UIColor(red: 1.0, green: 0.79, blue: 0.43, alpha: 1)
+            _ = add(SCNTorus(ringRadius: 0.018, pipeRadius: 0.0016), y: 0.027, color: gold)
+            _ = add(SCNCylinder(radius: 0.0145, height: 0.004), y: -0.023, color: gold)
+            juice = add(SCNCylinder(radius: 0.014, height: 0.038), y: -0.002, color: .systemPink)
+            let wall = add(SCNCone(topRadius: 0.018, bottomRadius: 0.014, height: 0.050), y: 0.002, color: .white)
+            wall.opacity = 0.24
+            wall.geometry?.firstMaterial?.writesToDepthBuffer = false
+            wall.renderingOrder = 20
+            glass = holder
+            hand.addChildNode(holder)
+        }
+        glass?.isHidden = false
+        glass?.opacity = CGFloat(cue.prop)
+        juice?.scale.y = Float(cue.fill)
+        juice?.position.y = -0.021 + Float(cue.fill) * 0.019
+    }
+
     /// Aim each segment in its parent's coordinates. Cuffs follow the forearm.
     func pose(time: Float, beat: Float, reach: Float, press: Float, towardsLeft: Bool, pose: Performance) {
+        updateGlass(pose.table)
         let left = sign > 0
         let blend: Float = left == towardsLeft ? reach : 0
         let rest: [Vector] = [
@@ -110,6 +172,11 @@ final class ArmRig {
             let mirror: Float = left ? -1 : 1
             let goal = simd_quatf(ix: open.x, iy: open.y * mirror, iz: open.z * mirror, r: open.w)
             target = simd_slerp(target, goal, Float(pose.hug))
+            if !left {
+                let cheers = simd_slerp(Self.cheers[k], Self.drink[k], Float(pose.table.sip))
+                let lift = simd_slerp(Self.pickup[k], cheers, Float(pose.table.raise))
+                target = simd_slerp(target, lift, Float(pose.table.hand))
+            }
             joint.simdOrientation = target.normalized
         }
         for (index, finger) in fingers.enumerated() {

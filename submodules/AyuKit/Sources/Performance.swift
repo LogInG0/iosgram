@@ -139,6 +139,27 @@ struct Performance {
         }
     }
 
+    private(set) var table = TablePose()
+
+    /// Compose on a snapshot. Repeated samples never feed back into the idle filters.
+    func performing(_ cue: TablePose) -> Performance {
+        var p = self
+        p.table = cue
+        p.chest += cue.chest
+        p.head += cue.head
+        p.trail += cue.impulse
+        p.aside = max(p.aside, cue.cover)
+        p.hug = max(p.hug, cue.open)
+        p.ponder = max(p.ponder, cue.think)
+        p.offer = max(p.offer, cue.palm)
+        p.delight = max(p.delight, cue.heart)
+        p.smile = max(p.smile, cue.grin)
+        p.glance += cue.gaze
+        p.laugh = max(p.laugh, cue.mouth)
+        p.lift += cue.brow
+        return p
+    }
+
     func expression(_ source: RigMotion) -> RigMotion {
         var result = source
         result.jaw = max(result.jaw, laugh)
@@ -153,6 +174,10 @@ struct Performance {
         result.smile = min(1, result.smile + smile + 0.72 * smirk)
         result.brow = min(1, result.brow + lift)
         result.rightBrow = min(1, result.rightBrow + lift * 0.62 - 0.39 * smirk)
+        result.blink = max(0, min(1, result.blink + table.squint * (1 - result.blink)))
+        result.rightBlink = max(0, min(1, result.rightBlink + max(table.wink, table.squint) * (1 - result.rightBlink)))
+        result.rounding = max(result.rounding, table.round)
+        result.smile *= 1 - table.round * 0.94
         return result
     }
 }
@@ -166,6 +191,7 @@ extension Performance {
         let segment = Double(joint)
         let phase = time * (2.6 + d * 0.16) - segment * 0.38 - d * 0.67 + side
         let ripple = 0.34 * sin(phase) + 0.13 * sin(1.74 * phase)
+        let grip = left ? 0 : table.hand
         let greet = left ? 0 : wave
         let pleased = left ? 0 : delight
         let cover = left ? 0 : aside
@@ -178,7 +204,7 @@ extension Performance {
         if digit == 4 {
             // Opposition at the saddle joint, with a smaller bend at the tip.
             let spread = 0.25 * hug + 0.11 + 0.26 * greet + 0.18 * show + 0.06 * flick - 0.12 * think
-            let fold = (0.12 + 0.11 * rest + 0.22 * think + 0.033 * ripple) * released + 0.32 * pointing
+            let fold = (0.12 + 0.31 * grip + 0.11 * rest + 0.22 * think + 0.033 * ripple) * released + 0.32 * pointing
             let abduction = spread * released + 0.05 * pointing
             switch joint {
             case 0: return V(-abduction + 0.08 * fold, side * (0.55 * abduction - fold), -side * (fold + 0.018 * ripple))
@@ -195,6 +221,7 @@ extension Performance {
         bend += greet * (0.065 - bend) + 0.32 * flick
         bend += cover * (0.36 + 0.07 * ripple - 0.078 * d - bend)
         bend += hug * (0.1 + 0.06 * ripple - bend)
+        bend += grip * ((knuckle ? 0.92 : 0.71) - bend)
         let point = digit == 3 ? (knuckle ? 0.085 * press : 0.025 * press) : (1.36 - 0.085 * d + 0.055 * press)
         let flex = (ratio + (knuckle && digit != 3 ? 0.13 * pointing : 0)) * (min(1.22, max(0.015, bend)) * released + point * pointing)
         let fan = 0.043 * cover + 0.16 * hug + 0.022 + 0.112 * greet + 0.076 * show + 0.012 * ripple + 0.029 * flick

@@ -10,6 +10,7 @@ import UniformTypeIdentifiers
 final class LocalModel: ObservableObject {
     @Published private(set) var scene: SCNScene?
     @Published var issue: String?
+    @Published private(set) var supportsTable = false
     @Published private(set) var details = ""
     @Published var importing = false
     private let file = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -74,6 +75,7 @@ final class LocalModel: ObservableObject {
                 try url.setResourceValues(values)
             }
             let rig = RigDriver(scene: model)
+            supportsTable = rig.supportsTable
             details = rig.summary
             scene = model
             issue = nil
@@ -85,6 +87,7 @@ final class LocalModel: ObservableObject {
             if FileManager.default.fileExists(atPath: file.path) { try FileManager.default.removeItem(at: file) }
             UserDefaults.standard.set(true, forKey: "iosgram.hideDefaultModel")
             details = ""
+            supportsTable = false
             scene = nil
             issue = nil
         } catch { issue = "Не удалось удалить модель." }
@@ -118,6 +121,9 @@ final class RigDriver: NSObject, SCNSceneRendererDelegate {
         var turnTime: Double = 0
         var listening = false
         var composing = false
+        var cue: TableReaction?
+        var idleEnabled = true
+        var cueID = 0
         var reaction = 0
         var speaking = false
         var waiting = false
@@ -135,6 +141,7 @@ final class RigDriver: NSObject, SCNSceneRendererDelegate {
     private var input = Input()
     private var previous: Double = 0
     private var release = GestureRelease()
+    private var director = IdleDirector()
     private var motion = RigMotion()
     private var performance = Performance()
     private var sliders: [(SCNNode, SCNVector3, String)] = []
@@ -200,6 +207,8 @@ final class RigDriver: NSObject, SCNSceneRendererDelegate {
         }
     }
 
+    var supportsTable: Bool { arms.count == 2 }
+
     var summary: String {
         if bones.isEmpty && weights.isEmpty {
             return "Совместимые кости и морфы не найдены. Модель будет неподвижной."
@@ -223,14 +232,20 @@ final class RigDriver: NSObject, SCNSceneRendererDelegate {
         camera.camera?.orthographicScale = scale * (full ? 0.96 : 0.54)
     }
 
-    func set(speaking: Bool, waiting: Bool, still: Bool, word: Int, shape: Articulation, listening: Bool, composing: Bool, reaction: Int, acting: Bool, towardsLeft: Bool) {
+    func set(speaking: Bool, waiting: Bool, still: Bool, word: Int, shape: Articulation, listening: Bool, composing: Bool, idleEnabled: Bool, reaction: Int, cue: TableReaction?, cueID: Int, acting: Bool, towardsLeft: Bool) {
         lock.lock()
         defer { lock.unlock() }
         if acting && !input.acting { input.turnTime = CACurrentMediaTime() }
+        if input.cueID != cueID {
+            input.cueID = cueID
+            input.cue = cue
+        }
+        if acting || still { input.cue = nil }
         input.acting = acting
         input.towardsLeft = towardsLeft
         input.listening = listening
         input.composing = composing
+        input.idleEnabled = idleEnabled
         if input.reaction != reaction {
             input.reaction = reaction
             input.responseTime = CACurrentMediaTime()
@@ -274,15 +289,20 @@ final class RigDriver: NSObject, SCNSceneRendererDelegate {
         let strength = max(0, min(1, 2 - age))
         if current.still {
             motion = RigMotion()
-            performance = Performance()
+            self.performance = Performance()
         } else {
-            performance.update(time: elapsed, dt: time - previous, tapAge: age, wordAge: clock - current.wordTime,
+            self.performance.update(time: elapsed, dt: time - previous, tapAge: age, wordAge: clock - current.wordTime,
                                listening: current.listening, composing: current.composing, thinking: current.waiting,
                                speaking: current.speaking, acting: current.acting, towardsLeft: current.towardsLeft,
                                responseAge: clock - current.responseTime, hugAge: clock - current.hugTime, entranceAge: elapsed)
-            motion.update(time: elapsed, dt: time - previous, lookX: current.x * strength + (current.listening ? 0.46 : 0), lookY: current.y * strength + (current.composing ? 0.59 : 0),
+            motion.update(time: elapsed, dt: time - previous, lookX: current.x * strength + (current.listening ? 0.46 : 0), lookY: current.y * strength + (current.composing ? 0.82 : 0),
                           tapAge: age, wordAge: clock - current.wordTime, thinking: current.waiting, speaking: current.speaking, articulation: current.shape)
         }
+        let busy = current.still || current.acting || current.composing || current.waiting || current.listening ||
+            current.speaking || age < 1.9 || clock - current.hugTime < 2.35 || clock - current.responseTime < 1.55
+        let cue = director.sample(at: elapsed, enabled: current.idleEnabled && supportsTable,
+                                  busy: busy, requested: current.cue, id: current.cueID)
+        let performance = self.performance.performing(current.still || current.acting ? TablePose() : cue)
         let expression = performance.expression(motion)
         let deltaTime = time - previous
         previous = time
@@ -406,7 +426,10 @@ struct ModelView: UIViewRepresentable {
     let shape: Articulation
     let listening: Bool
     let composing: Bool
+    let idleEnabled: Bool
     let reaction: Int
+    let cue: TableReaction?
+    let cueID: Int
     let fullBody: Bool
     let acting: Bool
     let towardsLeft: Bool
@@ -435,7 +458,7 @@ struct ModelView: UIViewRepresentable {
 
     func updateUIView(_ view: SCNView, context: Context) {
         context.coordinator.frame(view.pointOfView, full: fullBody)
-        context.coordinator.set(speaking: speaking, waiting: waiting, still: still, word: word, shape: shape, listening: listening, composing: composing, reaction: reaction, acting: acting, towardsLeft: towardsLeft)
+        context.coordinator.set(speaking: speaking, waiting: waiting, still: still, word: word, shape: shape, listening: listening, composing: composing, idleEnabled: idleEnabled, reaction: reaction, cue: cue, cueID: cueID, acting: acting, towardsLeft: towardsLeft)
         view.isPlaying = phase == .active && !still
         view.setNeedsDisplay()
     }
