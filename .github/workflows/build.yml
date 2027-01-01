@@ -109,14 +109,25 @@ jobs:
             echo "build --features=disable_legacy_signing" >> .bazelrc
           else
             config=build-system/appstore-configuration.json
+            echo "build --//Telegram:disableProvisioningProfiles" >> .bazelrc
             mode=debug_sim_arm64
           fi
           # No Apple identities on hosted runners. Device archives must be signed after personalization.
-          echo "build --//Telegram:disableProvisioningProfiles" >> .bazelrc
           df -h .
           python3 -u build-system/Make/Make.py build \
             --configurationPath="$config" --codesigningInformationPath=build-system/fake-codesigning \
             --configuration="$mode" --buildNumber="$GITHUB_RUN_NUMBER"
+
+      - name: Remove placeholder profiles from the unsigned device build
+        if: inputs.target == 'template' || inputs.target == 'ipa'
+        run: |
+          set -euo pipefail
+          archive=bazel-bin/Telegram/Telegram.ipa
+          # Device extensions require the repo's placeholder profiles during Bazel analysis.
+          # Only change a copy of the output, preserving Bazel's cache.
+          cp "$archive" "$RUNNER_TEMP/Telegram.ipa"
+          zip -qd "$RUNNER_TEMP/Telegram.ipa" '*/embedded.mobileprovision'
+          mv "$RUNNER_TEMP/Telegram.ipa" "$archive"
 
       - name: Verify arm64 executable and destination platform
         if: inputs.target != 'check'
