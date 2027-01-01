@@ -53,7 +53,7 @@ jobs:
           python3 -B build-system/Make/QuickJSImportCheck.py
 
       - name: Capture the assistant with the iPhone Simulator
-        timeout-minutes: 14
+        timeout-minutes: 24
         if: inputs.target == 'check'
         run: bash tools/ayu/simulator.sh "$RUNNER_TEMP/assistant-screens"
 

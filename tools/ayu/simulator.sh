@@ -65,13 +65,22 @@ if [[ -n "${2:-}" ]]; then
   done
   exit 0
 fi
+xcrun swiftc tools/ayu/CheckScreen.swift -o "$work/check-screen"
+# Let the first keyboard presentation settle before capturing any fixtures.
+xcrun simctl launch "$device" org.fan.panelcheck --welcome
+sleep 12
 for theme in light dark; do
   xcrun simctl ui "$device" appearance "$theme"
-  for mode in welcome message settings; do
+  for mode in settings message welcome; do
     result=$(xcrun simctl launch --terminate-running-process "$device" org.fan.panelcheck "--$mode")
-    sleep 3
-    kill -0 "${result##* }"
-    xcrun simctl io "$device" screenshot "$output/$mode-$theme.png"
+    shot="$output/$mode-$theme.png"
+    for attempt in {1..8}; do
+      sleep 5
+      kill -0 "${result##* }"
+      xcrun simctl io "$device" screenshot "$shot"
+      if "$work/check-screen" "$shot" "$mode"; then break; fi
+      if [[ "$attempt" == 8 ]]; then echo "Empty screen: $mode-$theme"; exit 1; fi
+    done
   done
 done
 python3 - "$output" <<'PY'
