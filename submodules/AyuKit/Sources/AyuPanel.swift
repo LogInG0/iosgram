@@ -78,6 +78,7 @@ private struct AssistantScreen: View {
     @State private var settings = false
     @State private var hidden = false
     @State private var chatPrivate = false
+    @State private var translating = false
     @FocusState private var typing: Bool
     private var actions: some View {
         Menu {
@@ -292,6 +293,12 @@ private struct AssistantScreen: View {
             if AyuFlag.peerId.enabled { Text("Peer ID  \(String(source.key.peer))").font(.caption.monospaced()).textSelection(.enabled) }
             if !source.text.isEmpty {
                 Text(source.text).lineLimit(3).foregroundColor(.secondary)
+                #if !targetEnvironment(macCatalyst)
+                if #available(iOS 18, *) {
+                    Button("Системный перевод") { typing = false; translating = true }
+                        .translationPresentation(isPresented: $translating, text: source.text)
+                }
+                #endif
                 AssistantPrompts(source: source.text) { draft = $0; typing = true }
                     .disabled(!draft.isEmpty || pending != nil || microphone.busy)
             }
@@ -319,6 +326,9 @@ private struct AssistantScreen: View {
                         UserDefaults.standard.set(chatPrivate, forKey: AyuFlag.chatPrivacyKey(account: account, peer: source.key.peer))
                         NotificationCenter.default.post(name: AyuFlag.changed, object: nil)
                     }
+                }
+                if let account = source.account {
+                    ChatPrivacyMenu(account: account, peer: source.key.peer, journal: journal)
                 }
                 Button("Копировать ID") { UIPasteboard.general.string = String(source.key.id) }
                 if !AyuFlag.hideHider.enabled {
@@ -458,6 +468,33 @@ private struct AssistantScreen: View {
                 draft = prompt
                 problem = (error as? AssistantError)?.errorDescription ?? "Не удалось ответить. Проверьте подключение, язык модели и длину диалога."
             }
+        }
+    }
+}
+
+private struct ChatPrivacyMenu: View {
+    let peer: Int64
+    let journal: AyuJournal
+    @AppStorage private var silent: Bool
+    @AppStorage private var skipFilters: Bool
+    @AppStorage private var excludeJournal: Bool
+
+    init(account: Int64, peer: Int64, journal: AyuJournal) {
+        self.peer = peer
+        self.journal = journal
+        _silent = AppStorage(wrappedValue: false, AyuFlag.ChatOption.silent.key(account: account, peer: peer))
+        _skipFilters = AppStorage(wrappedValue: false, AyuFlag.ChatOption.skipFilters.key(account: account, peer: peer))
+        _excludeJournal = AppStorage(wrappedValue: false, AyuFlag.ChatOption.excludeJournal.key(account: account, peer: peer))
+    }
+
+    var body: some View {
+        Menu("Для этого чата") {
+            Toggle("Отправлять без звука", isOn: $silent)
+            Toggle("Пропускать фильтры", isOn: $skipFilters)
+            Toggle("Исключить из журнала и забыть записи", isOn: Binding(
+                get: { excludeJournal },
+                set: { value in journal.excludeChat(peer, excluded: value) }
+            ))
         }
     }
 }

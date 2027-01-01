@@ -171,7 +171,8 @@ func chatHistoryEntriesForView(
     var count = 0
     let ayuRules = AyuFlag.filters(UserDefaults.standard.string(forKey: AyuFlag.filtersKey) ?? "")
     let filterZalgo = AyuFlag.filterZalgo.enabled
-    let filterEnabled = !AyuFlag.pauseFilters.enabled && (filterZalgo || !ayuRules.isEmpty)
+    let skipChat = AyuFlag.ChatOption.skipFilters.enabled(account: context.account.peerId.toInt64(), peer: location.peerId?.toInt64())
+    let filterEnabled = !skipChat && !AyuFlag.pauseFilters.enabled && (filterZalgo || !ayuRules.isEmpty)
     let skipDirect = AyuFlag.skipDirectFilter.enabled
     let saveBots = AyuFlag.saveBots.enabled
     let privateReactions = AyuFlag.noPrivateReactions.enabled

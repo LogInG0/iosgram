@@ -40,6 +40,7 @@ jobs:
         run: bash tools/ayu/test.sh
 
       - name: Capture the assistant with the iPhone Simulator
+        timeout-minutes: 14
         if: inputs.target == 'check'
         run: bash tools/ayu/simulator.sh "$RUNNER_TEMP/assistant-screens"
 
@@ -87,11 +88,13 @@ jobs:
           if [[ "$TARGET" == "ipa" || "$TARGET" == "template" ]]; then
             config="$RUNNER_TEMP/ayu.json"
             mode=release_arm64
-            python3 build-system/Make/ImportCertificates.py --path build-system/fake-codesigning/certs
+            echo "build --features=disable_legacy_signing" >> .bazelrc
           else
             config=build-system/appstore-configuration.json
             mode=debug_sim_arm64
           fi
+          # No Apple identities on hosted runners. Device archives must be signed after personalization.
+          echo "build --//Telegram:disableProvisioningProfiles" >> .bazelrc
           df -h .
           python3 -u build-system/Make/Make.py build \
             --configurationPath="$config" --codesigningInformationPath=build-system/fake-codesigning \

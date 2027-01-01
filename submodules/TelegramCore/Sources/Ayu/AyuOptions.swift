@@ -40,8 +40,20 @@ public enum AyuFlag: String, CaseIterable {
         return UserDefaults.standard.bool(forKey: chatPrivacyKey(account: account, peer: peer))
     }
 
+    public enum ChatOption: String, CaseIterable {
+        case silent, skipFilters, excludeJournal
+        public func key(account: Int64, peer: Int64) -> String {
+            "ayu.chat.\(rawValue).\(account).\(peer)"
+        }
+
+        public func enabled(account: Int64, peer: Int64?) -> Bool {
+            guard let peer else { return false }
+            return UserDefaults.standard.bool(forKey: key(account: account, peer: peer))
+        }
+    }
+
     public static func silentSend(account: Int64, peer: Int64?) -> Bool {
-        silent.enabled || (silentGhost.enabled && (ghostActive(account: account) || privateChat(account: account, peer: peer)))
+        silent.enabled || ChatOption.silent.enabled(account: account, peer: peer) || (silentGhost.enabled && (ghostActive(account: account) || privateChat(account: account, peer: peer)))
     }
 
     public static let filtersKey = "ayu.v1.filters"
@@ -113,6 +125,7 @@ public final class AyuJournal {
         lock.lock()
         defer { lock.unlock() }
         guard AyuFlag.saveHistory.enabled, !text.isEmpty else { return }
+        if let account, AyuFlag.ChatOption.excludeJournal.enabled(account: account, peer: key.peer) { return }
         guard text.utf8.count <= 16384 else {
             records.removeValue(forKey: key)
             return
@@ -129,6 +142,14 @@ public final class AyuJournal {
             }
             records[key] = Record(key: key, versions: [value], deleted: false, date: Date())
         }
+    }
+
+    public func excludeChat(_ peer: Int64, excluded: Bool) {
+        guard let account else { return }
+        lock.lock()
+        defer { lock.unlock() }
+        UserDefaults.standard.set(excluded, forKey: AyuFlag.ChatOption.excludeJournal.key(account: account, peer: peer))
+        if excluded { records = records.filter { $0.key.peer != peer } }
     }
 
     public func forget(_ key: Key) {
