@@ -5411,7 +5411,7 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
         let blurTransitionOut: ComponentTransition = transition.isAnimated ? .easeInOut(duration: 0.18) : .immediate
         let sendButtonBlurOut: CGFloat = 4.0
         
-        var hideMicButton = false
+        var hideMicButton = AyuFlag.noMic.enabled && self.presentationInterfaceState?.inputTextPanelState.mediaRecordingState == nil
         var hideMicButtonBackground = false
         
         if self.customRightAction != nil {

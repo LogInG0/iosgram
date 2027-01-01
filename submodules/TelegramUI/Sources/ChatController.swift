@@ -6957,6 +6957,8 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
 
         
         // `chatReadsHeld`: the app is opening a tapped notification, which may be for another chat.
+        let ayuReadPeer = self.chatLocation.peerId?.toInt64()
+        let ayuAccount = context.account.peerId.toInt64()
         self.canReadHistoryDisposable = (combineLatest(
             context.sharedContext.applicationBindings.applicationInForeground,
             self.canReadHistory.get(),
@@ -6964,7 +6966,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
             context.sharedContext.applicationBindings.chatReadsHeld,
             AyuFlag.changes
         ) |> map { inForeground, globallyEnabled, hasBrowserOrWebAppInFront, chatReadsHeld, _ in
-            return !AyuFlag.noReads.suppressed && inForeground && globallyEnabled && !hasBrowserOrWebAppInFront && !chatReadsHeld
+            return !AyuFlag.noReads.suppressed && !AyuFlag.privateChat(account: ayuAccount, peer: ayuReadPeer) && inForeground && globallyEnabled && !hasBrowserOrWebAppInFront && !chatReadsHeld
         } |> deliverOnMainQueue).startStrict(next: { [weak self] value in
             if let strongSelf = self, strongSelf.canReadHistoryValue != value {
                 strongSelf.canReadHistoryValue = value
@@ -9155,7 +9157,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
     }
         
     func transformEnqueueMessages(_ messages: [EnqueueMessage], silentPosting: Bool, scheduleTime: Int32? = nil, repeatPeriod: Int32? = nil, postpone: Bool = false) -> [EnqueueMessage] {
-        let silentPosting = silentPosting || AyuFlag.silent.enabled
+        let silentPosting = silentPosting || AyuFlag.silentSend(account: self.context.account.peerId.toInt64(), peer: self.chatLocation.peerId?.toInt64())
         var defaultThreadId: Int64?
         var defaultSubChatThreadId: Int64?
         var defaultReplyMessageSubject: EngineMessageReplySubject?

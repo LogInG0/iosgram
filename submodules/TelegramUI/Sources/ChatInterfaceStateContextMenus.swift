@@ -1374,7 +1374,7 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
                 return UIImage(systemName: "sparkles")?.withTintColor(theme.actionSheet.primaryTextColor, renderingMode: .alwaysOriginal)
             }, action: { _, finish in
                 finish(.dismissWithoutContent)
-                let source = AyuSource(key: AyuJournal.Key(message.id), text: message.text, timestamp: message.timestamp)
+                let source = AyuSource(key: AyuJournal.Key(message.id), text: message.text, timestamp: message.timestamp, account: context.account.peerId.toInt64())
                 if let chat = interfaceInteraction.chatController() as? ChatControllerImpl {
                     chat.presentAyuAssistant(source: source)
                 } else {
@@ -2276,7 +2276,7 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
                 reactionCount = 0
             }
 
-            if hasReadReports || reactionCount != 0 {
+            if !AyuFlag.noViewReports.enabled && (hasReadReports || reactionCount != 0) {
                 if !actions.isEmpty {
                     actions.insert(.separator, at: 0)
                 }

@@ -171,21 +171,45 @@ func chatHistoryEntriesForView(
     var count = 0
     let ayuRules = AyuFlag.filters(UserDefaults.standard.string(forKey: AyuFlag.filtersKey) ?? "")
     let filterZalgo = AyuFlag.filterZalgo.enabled
+    let filterEnabled = !AyuFlag.pauseFilters.enabled && (filterZalgo || !ayuRules.isEmpty)
+    let skipDirect = AyuFlag.skipDirectFilter.enabled
+    let saveBots = AyuFlag.saveBots.enabled
+    let privateReactions = AyuFlag.noPrivateReactions.enabled
+    let groupReactions = AyuFlag.noGroupReactions.enabled
+    let channelReactions = AyuFlag.noChannelReactions.enabled
     let journal = context.account.ayuJournal
     let recordHistory = AyuFlag.saveHistory.enabled
     loop: for entry in view.entries {
         var message = entry.message.withAppliedEphemeralReplacementMessage()
         if message.id.namespace == Namespaces.Message.Cloud {
             let key = AyuJournal.Key(message.id)
-            let eligible = recordHistory && !associatedData.isCopyProtectionEnabled &&
+            let direct = message.id.peerId.namespace == Namespaces.Peer.CloudUser
+            let fromBot = (message.author as? TelegramUser)?.botInfo != nil || (message.peers[message.id.peerId] as? TelegramUser)?.botInfo != nil
+            let eligible = recordHistory && (saveBots || !fromBot) && !associatedData.isCopyProtectionEnabled &&
                 !entry.message.isEphemeral && message.ayuAllowsTextTools
             if recordHistory && !eligible { journal.forget(key) }
             if journal.isHidden(key) { continue loop }
-            if message.flags.contains(.Incoming), AyuFlag.matches(message.text, rules: ayuRules, zalgo: filterZalgo) {
+            if filterEnabled, !(skipDirect && direct), message.flags.contains(.Incoming), AyuFlag.matches(message.text, rules: ayuRules, zalgo: filterZalgo) {
                 continue loop
             }
             if eligible, !message.text.isEmpty {
                 journal.observe(key, text: message.text)
+            }
+            if privateReactions || groupReactions || channelReactions {
+                let hide: Bool
+                if direct {
+                    hide = privateReactions && message.id.peerId != context.account.peerId
+                } else if let channel = message.peers[message.id.peerId] as? TelegramChannel, case .broadcast = channel.info {
+                    hide = channelReactions
+                } else {
+                    hide = groupReactions
+                }
+                if hide {
+                    let visible = message.attributes.filter {
+                        !($0 is ReactionsMessageAttribute || $0 is PendingReactionsMessageAttribute || $0 is PendingStarsReactionsMessageAttribute)
+                    }
+                    if visible.count != message.attributes.count { message = message.withUpdatedAttributes(visible) }
+                }
             }
         }
         var isRead = entry.isRead

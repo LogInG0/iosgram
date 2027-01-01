@@ -92,6 +92,7 @@ public struct PresentationChatBubbleCorners: Equatable, Hashable {
             self.mainRadius = CGFloat(radius)
             self.auxiliaryRadius = min(self.auxiliaryRadius, self.mainRadius)
         }
+        if AyuFlag.uniformRadius.enabled { self.auxiliaryRadius = self.mainRadius }
         if AyuFlag.noTails.enabled { self.hasTails = false }
     }
 }

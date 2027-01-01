@@ -143,11 +143,12 @@ private func actionFromActivity(_ activity: PeerInputActivity?) -> Api.SendMessa
 
 private func requestActivity(postbox: Postbox, network: Network, accountPeerId: PeerId, peerId: PeerId, threadId: Int64?, activity: PeerInputActivity?) -> Signal<Void, NoError> {
     if let activity {
+        let localPrivacy = AyuFlag.privateChat(account: accountPeerId.toInt64(), peer: peerId.toInt64())
         switch activity {
         case .uploadingFile, .uploadingPhoto, .uploadingVideo, .uploadingInstantVideo:
-            if AyuFlag.noUpload.suppressed { return .complete() }
+            if localPrivacy || AyuFlag.noUpload.suppressed { return .complete() }
         case .typingText, .recordingVoice, .recordingInstantVideo, .choosingSticker, .playingGame:
-            if AyuFlag.noTyping.suppressed { return .complete() }
+            if localPrivacy || AyuFlag.noTyping.suppressed { return .complete() }
         default:
             break
         }

@@ -258,5 +258,8 @@ public func stringForMessageTimestampStatus(
         }
     }
     
+    if AyuFlag.forwardCount.enabled, let count = message.attributes.compactMap({ ($0 as? ForwardCountMessageAttribute)?.count }).first, count > 0 {
+        dateText = "↪ \(count)  " + dateText
+    }
     return dateText
 }

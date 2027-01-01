@@ -5,6 +5,10 @@ public enum AyuFlag: String, CaseIterable {
     case ghost, noReads, noStoriesRead, noOnline, noTyping, noUpload, silent
     case hideStories, hideBadges, streamer, seconds, noFastShare, noReactions
     case confirmSticker, confirmGif, confirmVoice, confirmVideo
+    case silentGhost, noMic, noViewReports, noPrivateReactions, noGroupReactions, noChannelReactions
+    case hideRepeater, hideFilterAction, hideDetails, hideHider, hideCard, forwardCount
+    case skipEdits, skipDeletes, saveBots, pauseFilters, skipDirectFilter, fadeDeleted
+    case cardDate, cardNoBackground, cardNoHeader, uniformRadius
     case hideAssistant
     case noAttach, noCommands, noEmoji, noTimer, noGift, noScheduled, noStatus, squareAvatars
     case saveHistory, filterZalgo, hideGreeting, noTails, peerId, mono
@@ -12,6 +16,22 @@ public enum AyuFlag: String, CaseIterable {
     public var key: String { "ayu.v1." + rawValue }
     public var enabled: Bool { UserDefaults.standard.bool(forKey: key) }
     public var suppressed: Bool { enabled || AyuFlag.ghost.enabled }
+    public static let deletedLabelKey = "ayu.v1.deletedLabel"
+    public static let editedLabelKey = "ayu.v1.editedLabel"
+
+    public static func chatPrivacyKey(account: Int64, peer: Int64) -> String {
+        "ayu.private.\(account).\(peer)"
+    }
+
+    public static func privateChat(account: Int64, peer: Int64?) -> Bool {
+        guard let peer else { return false }
+        return UserDefaults.standard.bool(forKey: chatPrivacyKey(account: account, peer: peer))
+    }
+
+    public static func silentSend(account: Int64, peer: Int64?) -> Bool {
+        silent.enabled || (silentGhost.enabled && (ghost.enabled || privateChat(account: account, peer: peer)))
+    }
+
     public static let filtersKey = "ayu.v1.filters"
     public static let radiusKey = "ayu.v1.radius"
     public static let changed = Notification.Name("ayu.settings.changed")
@@ -85,7 +105,7 @@ public final class AyuJournal {
         let value = String(text.prefix(4096))
         if var previous = records[key] {
             guard !previous.deleted, previous.versions.last != value else { return }
-            previous.versions = Array(previous.versions.suffix(4)) + [value]
+            previous.versions = AyuFlag.skipEdits.enabled ? [value] : Array(previous.versions.suffix(4)) + [value]
             previous.date = Date()
             records[key] = previous
         } else {
@@ -106,6 +126,10 @@ public final class AyuJournal {
         lock.lock()
         defer { lock.unlock() }
         for key in Array(records.keys) where local.contains(key) || (key.global && global.contains(key.id)) {
+            if AyuFlag.skipDeletes.enabled {
+                records.removeValue(forKey: key)
+                continue
+            }
             records[key]?.deleted = true
             records[key]?.date = Date()
         }
@@ -114,7 +138,13 @@ public final class AyuJournal {
     public func history() -> [Record] {
         lock.lock()
         defer { lock.unlock() }
-        return records.values.filter { $0.deleted || $0.versions.count > 1 }.sorted { $0.date > $1.date }
+        let edits = !AyuFlag.skipEdits.enabled
+        let deletes = !AyuFlag.skipDeletes.enabled
+        return records.values.filter { $0.deleted ? deletes : (edits && $0.versions.count > 1) }.map { record in
+            var value = record
+            if !edits { value.versions = Array(record.versions.suffix(1)) }
+            return value
+        }.sorted { $0.date > $1.date }
     }
 
     public func clear() {

@@ -7,7 +7,9 @@ public struct AyuSource {
     let key: AyuJournal.Key
     let text: String
     let timestamp: Int32
-    public init(key: AyuJournal.Key, text: String, timestamp: Int32) {
+    let account: Int64?
+    public init(key: AyuJournal.Key, text: String, timestamp: Int32, account: Int64? = nil) {
+        self.account = account
         self.key = key
         self.text = text
         self.timestamp = timestamp
@@ -41,6 +43,7 @@ private struct AssistantScreen: View {
     @State private var autoRead = false
     @State private var settings = false
     @State private var hidden = false
+    @State private var chatPrivate = false
     @FocusState private var typing: Bool
     private let accent = Color(red: 0.98, green: 0.64, blue: 0.77)
 
@@ -148,6 +151,11 @@ private struct AssistantScreen: View {
             if phase != .active { voice.stop(); if microphone.recording { microphone.stop() } }
             if phase == .background { microphone.stop(); cancel() }
         }
+        .onAppear {
+            if let source, let account = source.account {
+                chatPrivate = AyuFlag.privateChat(account: account, peer: source.key.peer)
+            }
+        }
         .onDisappear { microphone.stop(); cancel(); voice.stop() }
     }
 
@@ -195,7 +203,7 @@ private struct AssistantScreen: View {
 
     private func sourceTools(_ source: AyuSource) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Сообщение №\(source.key.id) · \(Date(timeIntervalSince1970: Double(source.timestamp)).formatted(date: .numeric, time: .standard))").font(.caption)
+            if !AyuFlag.hideDetails.enabled { Text("Сообщение №\(source.key.id) · \(Date(timeIntervalSince1970: Double(source.timestamp)).formatted(date: .numeric, time: .standard))").font(.caption) }
             if AyuFlag.peerId.enabled { Text("Peer ID  \(String(source.key.peer))").font(.caption.monospaced()).textSelection(.enabled) }
             if !source.text.isEmpty {
                 Text(source.text).lineLimit(3).foregroundColor(.secondary)
@@ -204,35 +212,51 @@ private struct AssistantScreen: View {
             }
             Menu("Действия с сообщением") {
                 if !source.text.isEmpty {
-                    if let appendDraft {
+                    if !AyuFlag.hideRepeater.enabled, let appendDraft {
                         Button("Повторить в черновике") {
                             appendDraft(source.text)
                             dismiss()
                         }
                     }
                     Button("Вставить в вопрос") { draft = source.text }.disabled(!draft.isEmpty || pending != nil || microphone.busy)
-                    Button("Копировать карточку") { copyCard(source.text) }
+                    if !AyuFlag.hideCard.enabled { Button("Копировать карточку") { copyCard(source) } }
+                    if !AyuFlag.hideFilterAction.enabled {
                     Button("Добавить текст в фильтр") {
                         let old = UserDefaults.standard.string(forKey: AyuFlag.filtersKey) ?? ""
                         let rule = String(source.text.prefix(120)).replacingOccurrences(of: "\n", with: " ")
                         UserDefaults.standard.set(rule + "\n" + old, forKey: AyuFlag.filtersKey)
                     }
                 }
+                }
+                if let account = source.account {
+                    Button(chatPrivate ? "Выключить призрака чата" : "Включить призрака чата") {
+                        chatPrivate.toggle()
+                        UserDefaults.standard.set(chatPrivate, forKey: AyuFlag.chatPrivacyKey(account: account, peer: source.key.peer))
+                        NotificationCenter.default.post(name: AyuFlag.changed, object: nil)
+                    }
+                }
                 Button("Копировать ID") { UIPasteboard.general.string = String(source.key.id) }
-                Button("Скрыть до перезапуска") { journal.hide(source.key); hidden = true }
+                if !AyuFlag.hideHider.enabled {
+                    Button("Скрыть до перезапуска") { journal.hide(source.key); hidden = true }
+                }
             }
+            if chatPrivate { Text("В этом чате скрыты чтение, набор, просмотр историй и загрузка. Статус онлайн настраивается отдельно.").font(.caption) }
             if hidden { Text("Скроется при обновлении чата.").font(.caption) }
         }
     }
 
-    private func copyCard(_ text: String) {
+    private func copyCard(_ source: AyuSource) {
+        var lines: [String] = []
+        if !AyuFlag.cardNoHeader.enabled { lines.append("iosgram") }
+        if AyuFlag.cardDate.enabled { lines.append(Date(timeIntervalSince1970: Double(source.timestamp)).formatted(date: .numeric, time: .shortened)) }
+        let text = lines.isEmpty ? source.text : lines.joined(separator: "  ·  ") + "\n\n" + source.text
         let attributes: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: 21), .foregroundColor: UIColor.white]
         let label = NSAttributedString(string: String(text.prefix(1200)), attributes: attributes)
         let bounds = label.boundingRect(with: CGSize(width: 336, height: 3000), options: [.usesLineFragmentOrigin, .usesFontLeading], context: nil)
         let size = CGSize(width: 400, height: ceil(bounds.height) + 64)
         UIPasteboard.general.image = UIGraphicsImageRenderer(size: size).image { renderer in
             UIColor(red: 0.19, green: 0.12, blue: 0.29, alpha: 1).setFill()
-            renderer.fill(CGRect(origin: .zero, size: size))
+            if !AyuFlag.cardNoBackground.enabled { renderer.fill(CGRect(origin: .zero, size: size)) }
             label.draw(in: CGRect(x: 32, y: 32, width: 336, height: size.height - 64))
         }
     }

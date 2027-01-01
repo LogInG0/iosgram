@@ -36,11 +36,13 @@ struct AyuSettings: View {
                     OptionRow(.noOnline, "Не объявлять статус онлайн")
                     OptionRow(.noTyping, "Скрыть набор текста и запись")
                     OptionRow(.noUpload, "Скрыть прогресс отправки")
-                    OptionRow(.silent, "Отправлять без звука")
+                    OptionRow(.silent, "Всегда отправлять без звука")
+                    OptionRow(.silentGhost, "Без звука в режиме призрака")
                 } header: { Text("Приватность") } footer: {
                     Text("Призрак включает пять опций под ним. Действует на все аккаунты здесь. Ручные действия, ответы и другие устройства могут показать активность. Анонимность не гарантируется.")
                 }
                 Section("Скрыть кнопки ввода") {
+                    OptionRow(.noMic, "Микрофон и видеосообщения")
                     OptionRow(.noAttach, "Вложения")
                     OptionRow(.noCommands, "Команды ботов")
                     OptionRow(.noEmoji, "Эмодзи и стикеры")
@@ -58,6 +60,7 @@ struct AyuSettings: View {
                     OptionRow(.saveHistory, "Журнал текста") { enabled in
                         if !enabled { journal.clear() }
                     }
+                    NavigationLink("Параметры Ayu") { ExtraAyuSettings(journal: journal) }
                     NavigationLink("Правки и удаления") { JournalScreen(journal: journal) }
                     OptionRow(.filterZalgo, "Скрывать текст Zalgo")
                     TextEditor(text: $rules).frame(minHeight: 75)
@@ -81,6 +84,7 @@ struct AyuSettings: View {
                 }
                 Section("Сообщения") {
                     OptionRow(.mono, "Моноширинный шрифт")
+                    OptionRow(.uniformRadius, "Одинаковые углы пузырей")
                     OptionRow(.noTails, "Убрать хвостики")
                     Stepper(radius == 0 ? "Радиус по умолчанию" : "Радиус пузырей  \(radius)", value: $radius, in: 0...20)
                 }
@@ -109,7 +113,52 @@ private struct OptionRow: View {
     }
 }
 
+private struct ExtraAyuSettings: View {
+    let journal: AyuJournal
+    @AppStorage(AyuFlag.editedLabelKey) private var edited = "Изменено"
+    @AppStorage(AyuFlag.deletedLabelKey) private var deleted = "Удалено"
+    var body: some View {
+        Form {
+            Section {
+                OptionRow(.skipEdits, "Пропускать правки") { _ in journal.clear() }
+                OptionRow(.skipDeletes, "Пропускать удаления") { _ in journal.clear() }
+                OptionRow(.saveBots, "Запоминать сообщения ботов") { _ in journal.clear() }
+                OptionRow(.fadeDeleted, "Приглушать удалённые записи")
+                TextField("Метка правки", text: $edited)
+                TextField("Метка удаления", text: $deleted)
+            } header: { Text("Журнал") } footer: {
+                Text("Смена первых трёх опций очищает записи текущего аккаунта. Метки меняются только в журнале.")
+            }
+            Section("Фильтры") {
+                OptionRow(.pauseFilters, "Приостановить фильтры")
+                OptionRow(.skipDirectFilter, "Не фильтровать личные чаты")
+            }
+            Section("Скрыть реакции") {
+                OptionRow(.noPrivateReactions, "Личные чаты")
+                OptionRow(.noGroupReactions, "Группы")
+                OptionRow(.noChannelReactions, "Каналы")
+            }
+            Section("Скрыть в меню сообщения") {
+                OptionRow(.noViewReports, "Панель просмотров и прочтений")
+                OptionRow(.hideRepeater, "Повтор в черновике")
+                OptionRow(.hideHider, "Скрытие сообщения")
+                OptionRow(.hideFilterAction, "Добавление в фильтр")
+                OptionRow(.hideDetails, "Номер и дата")
+                OptionRow(.hideCard, "Копирование карточки")
+            }
+            Section("Оформление") {
+                OptionRow(.forwardCount, "Счётчик пересылок рядом со временем")
+                OptionRow(.cardNoHeader, "Карточка без заголовка")
+                OptionRow(.cardNoBackground, "Прозрачный фон карточки")
+                OptionRow(.cardDate, "Дата сообщения на карточке")
+            }
+        }.navigationTitle("Параметры Ayu")
+    }
+}
+
 private struct JournalScreen: View {
+    @AppStorage(AyuFlag.editedLabelKey) private var edited = "Изменено"
+    @AppStorage(AyuFlag.deletedLabelKey) private var deleted = "Удалено"
     let journal: AyuJournal
     @State private var records: [AyuJournal.Record] = []
     @State private var confirming = false
@@ -119,10 +168,10 @@ private struct JournalScreen: View {
             ForEach(records, id: \.key) { record in
                 Section {
                     ForEach(record.versions.indices, id: \.self) { i in
-                        Text(record.versions[i]).textSelection(.enabled)
+                        Text(record.versions[i]).textSelection(.enabled).opacity(record.deleted && AyuFlag.fadeDeleted.enabled ? 0.6 : 1)
                     }
                 } header: {
-                    Text("\(record.deleted ? "Удалено" : "Изменено") · \(String(record.key.peer)) / \(String(record.key.id))")
+                    Text("\(record.deleted ? String(deleted.prefix(28)) : String(edited.prefix(28))) · \(String(record.key.peer)) / \(String(record.key.id))")
                 }
             }
         }
