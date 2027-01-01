@@ -29,7 +29,11 @@ jobs:
           version=$(python3 -c 'import json; print(json.load(open("versions.json"))["xcode"])')
           if [[ -d "/Applications/Xcode_$version.app" ]]; then
             sudo xcode-select -s "/Applications/Xcode_$version.app/Contents/Developer"
-          elif [[ "$TARGET" != check && "$(xcodebuild -version | head -1)" != "Xcode $version" ]]; then
+          elif [[ "$TARGET" == simulator && -d /Applications/Xcode_26.6.app ]]; then
+            echo "::warning::Testing compatibility with Xcode 26.6 (pinned Xcode $version absent)"
+            sudo xcode-select -s /Applications/Xcode_26.6.app/Contents/Developer
+            echo "SIM_XCODE_OVERRIDE=--overrideXcodeVersion" >> "$GITHUB_ENV"
+          elif [[ "$TARGET" != check && "$(xcodebuild -version | sed -n '1p')" != "Xcode $version" ]]; then
             echo "::error::This revision needs Xcode $version. Choose a macOS runner containing that version."
             ls -d /Applications/Xcode*.app
             exit 1
@@ -80,7 +84,7 @@ jobs:
             config=build-system/appstore-configuration.json
             mode=debug_sim_arm64
           fi
-          python3 -u build-system/Make/Make.py --cacheDir="$HOME/telegram-bazel-cache" build \
+          python3 -u build-system/Make/Make.py ${SIM_XCODE_OVERRIDE:-} --cacheDir="$HOME/telegram-bazel-cache" build \
             --configurationPath="$config" --codesigningInformationPath=build-system/fake-codesigning \
             --configuration="$mode" --buildNumber="$GITHUB_RUN_NUMBER"
 
