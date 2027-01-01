@@ -26,7 +26,7 @@ mkdir -p "$app"
 "${ios[@]}" -emit-library -static -emit-module -module-name TelegramCore \
     submodules/TelegramCore/Sources/Ayu/AyuOptions.swift \
     -emit-module-path "$work/TelegramCore.swiftmodule" -o "$work/libTelegramCore.a"
-"${ios[@]}" -I "$work" -L "$work" -lTelegramCore -parse-as-library \
+"${ios[@]}" -I "$work" -L "$work" -lTelegramCore -D IOSGRAM_CAPTURE -parse-as-library \
     submodules/AyuKit/Sources/*.swift tools/ayu/SimulatorHost.swift -o "$app/Panel"
 python3 - "$app/Info.plist" <<'PY'
 import plistlib,sys
@@ -71,7 +71,7 @@ xcrun simctl launch "$device" org.fan.panelcheck --welcome
 sleep 12
 for theme in light dark; do
   xcrun simctl ui "$device" appearance "$theme"
-  for mode in settings message welcome; do
+  for mode in settings message entrance welcome; do
     result=$(xcrun simctl launch --terminate-running-process "$device" org.fan.panelcheck "--$mode")
     shot="$output/$mode-$theme.png"
     for attempt in {1..8}; do
@@ -81,6 +81,10 @@ for theme in light dark; do
       if "$work/check-screen" "$shot" "$mode"; then break; fi
       if [[ "$attempt" == 8 ]]; then echo "Empty screen: $mode-$theme"; exit 1; fi
     done
+    if [[ "$mode" == entrance || "$mode" == welcome ]]; then
+      data=$(xcrun simctl get_app_container "$device" org.fan.panelcheck data)
+      cp "$data/Documents/viewport.json" "$output/$mode-$theme.json"
+    fi
   done
 done
 python3 - "$output" <<'PY'
@@ -88,7 +92,14 @@ from pathlib import Path
 import sys
 screens = set()
 for theme in ("light", "dark"):
-    for mode in ("welcome", "message", "settings"):
+    import json
+    closed, opened = [json.loads((Path(sys.argv[1]) / f"{m}-{theme}.json").read_text()) for m in ("entrance", "welcome")]
+    print("Scene before and after input focus", closed, opened)
+    if max(abs(x-y) for x,y in zip(closed, opened)) > 1 or closed[3] < 1.65 * closed[2]:
+        raise SystemExit("Assistant scene resized with keyboard")
+    if abs(closed[5] / closed[3] - 0.80) > 0.005:
+        raise SystemExit("Unexpected avatar height")
+    for mode in ("entrance", "welcome", "message", "settings"):
         path = Path(sys.argv[1]) / f"{mode}-{theme}.png"
         data = path.read_bytes()
         if not data.startswith(b"\x89PNG\r\n\x1a\n") or data in screens:

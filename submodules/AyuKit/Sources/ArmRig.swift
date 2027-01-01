@@ -72,6 +72,12 @@ final class ArmRig {
         simd_quatf(ix: 0.25624, iy: -0.27693, iz: -0.01797, r: 0.92592)
     ]
 
+    private static let aside = [
+        simd_quatf(ix: -0.33404, iy: 0.24049, iz: 0.08710, r: 0.90719),
+        simd_quatf(ix: -0.66669, iy: 0.56063, iz: 0.01839, r: 0.49080),
+        simd_quatf(ix: 0.22542, iy: 0.30206, iz: -0.11428, r: 0.91918)
+    ]
+
     /// Aim each segment in its parent's coordinates. Cuffs follow the forearm.
     func pose(time: Float, beat: Float, reach: Float, press: Float, towardsLeft: Bool, pose: Performance) {
         let left = sign > 0
@@ -98,6 +104,7 @@ final class ArmRig {
                 target = simd_slerp(target, Self.chin[k], Float(pose.ponder))
                 target = simd_slerp(target, Self.palm[k], Float(pose.offer))
                 target = simd_slerp(target, Self.heart[k], Float(pose.delight))
+                target = simd_slerp(target, Self.aside[k], Float(pose.aside))
             }
             let open = Self.embrace[k].vector
             let mirror: Float = left ? -1 : 1

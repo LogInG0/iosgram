@@ -220,7 +220,7 @@ final class RigDriver: NSObject, SCNSceneRendererDelegate {
         var position = base
         if !full { position.y += Float(scale * 0.217) }
         camera.position = position
-        camera.camera?.orthographicScale = scale * (full ? 1 : 0.54)
+        camera.camera?.orthographicScale = scale * (full ? 0.96 : 0.54)
     }
 
     func set(speaking: Bool, waiting: Bool, still: Bool, word: Int, shape: Articulation, listening: Bool, composing: Bool, reaction: Int, acting: Bool, towardsLeft: Bool) {
@@ -279,7 +279,7 @@ final class RigDriver: NSObject, SCNSceneRendererDelegate {
             performance.update(time: elapsed, dt: time - previous, tapAge: age, wordAge: clock - current.wordTime,
                                listening: current.listening, composing: current.composing, thinking: current.waiting,
                                speaking: current.speaking, acting: current.acting, towardsLeft: current.towardsLeft,
-                               responseAge: clock - current.responseTime, hugAge: clock - current.hugTime)
+                               responseAge: clock - current.responseTime, hugAge: clock - current.hugTime, entranceAge: elapsed)
             motion.update(time: elapsed, dt: time - previous, lookX: current.x * strength + (current.listening ? 0.46 : 0), lookY: current.y * strength + (current.composing ? 0.59 : 0),
                           tapAge: age, wordAge: clock - current.wordTime, thinking: current.waiting, speaking: current.speaking, articulation: current.shape)
         }
@@ -303,7 +303,7 @@ final class RigDriver: NSObject, SCNSceneRendererDelegate {
         let velocity = (returningFrom - lastYaw) / (dt * 6)
         angularVelocity += (velocity - angularVelocity) * min(1, 9 * dt)
         let motionTime = current.still ? 0 : elapsed
-        let dynamics = SecondaryMotion(time: motionTime, momentum: current.still ? 0 : angularVelocity,
+        let dynamics = SecondaryMotion(time: motionTime, momentum: current.still ? 0 : angularVelocity + performance.trail,
                                        emphasis: motion.jaw, tilt: -motion.hair + performance.head.z * 0.74)
         for (node, _, number) in secondary {
             let a = dynamics.angles(number) + performance.leg(number)
@@ -321,7 +321,7 @@ final class RigDriver: NSObject, SCNSceneRendererDelegate {
         }
         for (node, base, name) in bones {
             if !arms.isEmpty && (name.hasPrefix("upperarm") || name.hasPrefix("elbow") || name.hasPrefix("n")) { continue }
-            var angles = base
+            var angles = arms.isEmpty ? base : SCNVector3Zero
             switch name {
             case "head":
                 angles.x += Float(expression.headX)
@@ -364,7 +364,7 @@ final class RigDriver: NSObject, SCNSceneRendererDelegate {
                 arm.pose(time: Float(motionTime), beat: current.still ? 0.24 : Float(beat), reach: returningReach,
                          press: Float(gesture.press), towardsLeft: towardsLeft, pose: performance)
             }
-            pivot.simdPosition = basePivot + SIMD3<Float>(performance.offset) * Float((initialCamera?.1 ?? 1.085) / 1.085)
+            pivot.simdPosition = basePivot + SIMD3<Float>(performance.offset + performance.arrival) * Float((initialCamera?.1 ?? 1.085) / 1.085)
             if gesture.press > 0, let camera = renderer.pointOfView, let lens = camera.camera {
                 let tip = arms[towardsLeft ? 0 : 1].contact(in: pivot, unit: unit)
                 let size = renderer.currentViewport.size

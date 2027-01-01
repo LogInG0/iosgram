@@ -7,6 +7,8 @@ struct Performance {
     private(set) var chest = V.zero, head = V.zero, offset = V.zero
     private(set) var smile = 0.0, lift = 0.0, squeeze = 0.0
     private(set) var delight = 0.0, hug = 0.0, laugh = 0.0
+    private(set) var arrival = V.zero, aside = 0.0, trail = 0.0
+    private var glance = 0.0, smirk = 0.0, lid = 0.0, surprise = 0.0
     private var thinkingTarget = 0.0, speechTarget = 0.0
     private var lastSpeech = false, lastListen = false, lastAction = false
     private var speechStart = -100.0, listenStart = -100.0, stepStart = -100.0
@@ -17,7 +19,8 @@ struct Performance {
 
     mutating func update(time: Double, dt: Double, tapAge: Double, wordAge: Double,
                          listening: Bool, composing: Bool, thinking: Bool, speaking: Bool,
-                         acting: Bool, towardsLeft: Bool, responseAge: Double = 100, hugAge: Double = 100) {
+                         acting: Bool, towardsLeft: Bool, responseAge: Double = 100, hugAge: Double = 100,
+                         entranceAge: Double = 100) {
         func ease(_ x: Double) -> Double {
             let u = min(1, max(0, x))
             return u * u * (3 - 2 * u)
@@ -71,7 +74,7 @@ struct Performance {
         let phrase = 0.77 * ease((talk - 0.26) / 0.39) * ease((2.3 - talk) / 0.76)
         speechTarget = follow(speechTarget, speaking ? free * phrase : 0, acting ? 20 : 12)
         offer = follow(offer, speechTarget, acting ? 20 : 11)
-        hip = follow(hip, free * (0.90 + 0.08 * ponder - 0.04 * offer), 6)
+        hip = follow(hip, free * (0.90 + 0.08 * ponder - 0.04 * offer) * (0.09 + 0.91 * ease((entranceAge - 0.42) / 0.53)), 8)
         sway = follow(sway, free * (0.006 - 0.008 * ponder), 2.7)
         stride = pulse(step, 0.16, 0.094) * ease(step / 0.1)
         stride2 = pulse(step, 0.41, 0.092)
@@ -87,6 +90,40 @@ struct Performance {
         smile = min(1, delight + hug + 0.42 * wave + 0.14 * focus + 0.32 * offer)
         lift = 0.44 * delight + 0.34 * hug + 0.26 * nod + 0.39 * accent
         squeeze = max(close * min(1, 1.45 * delight), happy * min(1, 1.45 * hug), 0.16 * accent)
+
+        // The gaze finds the viewer before the shoulder comes round the corner.
+        let age = entranceAge
+        let peek = 1 - ease((age - 0.54) / 0.45)
+        let cross = ease(age / 0.41)
+        let stepIn = ease((age - 0.60) / 0.52)
+        let bow = pulse(age, 0.78, 0.155)
+        let up = pulse(age, 1.09, 0.139)
+        let settleIn = pulse(age, 1.32, 0.17)
+        let grin = ease((age - 0.82) / 0.21) * ease((2.02 - age) / 0.62)
+        let shy = ease((age - 0.44) / 0.39) * ease((1.68 - age) / 0.53)
+        let sweep = 0.45 * (cross - 1) - 0.174 * (1 - stepIn)
+        arrival = V(sweep + 0.009 * up, -0.19 * (1 - cross) - 0.061 * peek - 0.029 * bow + 0.009 * up, 0)
+        trail = 0.72 * pulse(age, 0.31, 0.17) - 0.38 * pulse(age, 0.56, 0.14)
+        trail += 0.86 * pulse(age, 0.98, 0.17) - 0.63 * pulse(age, 1.24, 0.18)
+        if age < 1.5 {
+            stride = max(stride, 0.84 * pulse(age, 0.70, 0.14))
+            stride2 = max(stride2, 0.70 * pulse(age, 0.99, 0.12))
+        }
+        let relaxed = free * (1 - hug) * (1 - wave) * (1 - ponder) * (1 - delight)
+        aside = relaxed * max(shy, 0.88 * pulse(responseAge, 0.86, 0.24))
+        chest.z += -0.255 * peek + 0.067 * up - 0.021 * settleIn
+        chest.y += 0.36 * peek - 0.20 * grin + 0.13 * focus
+        chest.x += 0.165 * bow - 0.050 * up
+        head.z += -0.145 * peek + 0.21 * grin - 0.075 * bow + 0.047 * settleIn
+        head.y += -0.31 * (1 - ease((age - 0.41) / 0.37)) + 0.187 * grin - 0.105 * focus
+        head.x += 0.083 * peek + 0.15 * bow - 0.091 * up
+        glance = 0.192 * (1 - ease((age - 0.34) / 0.14))
+        surprise = pulse(age, 0.43, 0.145)
+        smirk = min(1, grin + 0.47 * peek + relaxed * (0.32 + 0.25 * focus))
+        lid = max(ease((age - 0.61) / 0.11) * ease((0.99 - age) / 0.14), 0.26 * (1 - cross))
+        squeeze = max(squeeze, lid)
+        lift += 0.68 * surprise + 0.34 * grin
+        if !speaking { laugh = max(laugh, 0.52 * up + 0.26 * surprise) }
     }
 
     /// Keep the support foot under the original floor point as the hip shifts.
@@ -110,9 +147,12 @@ struct Performance {
         result.headZ += head.z
         result.blink += squeeze * (1 - result.blink)
         result.rightBlink += squeeze * (1 - result.rightBlink)
-        result.smile = min(1, result.smile + smile)
+        result.eyeY += glance
+        result.blink += (1 - result.blink) * (0.21 * smirk - 0.092 * surprise)
+        result.rightBlink += (1 - result.rightBlink) * (0.33 * smirk - 0.13 * surprise)
+        result.smile = min(1, result.smile + smile + 0.72 * smirk)
         result.brow = min(1, result.brow + lift)
-        result.rightBrow = min(1, result.rightBrow + lift * 0.62)
+        result.rightBrow = min(1, result.rightBrow + lift * 0.62 - 0.39 * smirk)
         return result
     }
 }
@@ -128,6 +168,7 @@ extension Performance {
         let ripple = 0.34 * sin(phase) + 0.13 * sin(1.74 * phase)
         let greet = left ? 0 : wave
         let pleased = left ? 0 : delight
+        let cover = left ? 0 : aside
         let show = left ? 0 : offer
         let think = left ? 0 : ponder
         let rest = left ? hip : 0
@@ -152,10 +193,11 @@ extension Performance {
         bend += think * (digit == 3 ? -0.25 : 0.61 - 0.13 * d)
         bend += show * (-0.22 + 0.095 * sin(lag * 0.41))
         bend += greet * (0.065 - bend) + 0.32 * flick
+        bend += cover * (0.36 + 0.07 * ripple - 0.078 * d - bend)
         bend += hug * (0.1 + 0.06 * ripple - bend)
         let point = digit == 3 ? (knuckle ? 0.085 * press : 0.025 * press) : (1.36 - 0.085 * d + 0.055 * press)
         let flex = (ratio + (knuckle && digit != 3 ? 0.13 * pointing : 0)) * (min(1.22, max(0.015, bend)) * released + point * pointing)
-        let fan = 0.16 * hug + 0.022 + 0.112 * greet + 0.076 * show + 0.012 * ripple + 0.029 * flick
+        let fan = 0.043 * cover + 0.16 * hug + 0.022 + 0.112 * greet + 0.076 * show + 0.012 * ripple + 0.029 * flick
         let split = knuckle ? (d - 1.53) * fan * released * 0.7071 : 0
         return V(-split, -side * split, -side * flex)
     }
