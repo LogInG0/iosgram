@@ -87,6 +87,7 @@ private struct AssistantScreen: View {
     @State private var expanded = false
     @StateObject private var voice = AssistantVoice()
     @State private var draft = ""
+    // Private context for follow-up questions. The overlay never displays a transcript.
     @State private var history: [AssistantTurn] = []
     @State private var problem: String?
     @State private var pending: Task<Void, Never>?
@@ -113,13 +114,27 @@ private struct AssistantScreen: View {
                 }
             }.disabled(!draft.isEmpty || microphone.busy || pending != nil)
             if voice.speaking { Button("Остановить речь") { voice.stop() } }
-            if history.isEmpty && source == nil && draft.isEmpty {
+            if let source {
+                sourceTools(source)
+            }
+            if let answer = latestAnswer {
+                Menu("Последний ответ") {
+                    Button("Копировать") { UIPasteboard.general.string = answer }
+                    Button(voice.speaking ? "Остановить речь" : "Озвучить") {
+                        if voice.speaking { voice.stop() } else { voice.speak(answer) }
+                    }.disabled(microphone.busy)
+                    if let appendDraft {
+                        Button("Добавить в черновик") { appendDraft(answer); close() }
+                    }
+                }
+            }
+            if source == nil && draft.isEmpty {
                 Button("Ответить") { draft = "Предложи ответ на сообщение\n"; typing = true }
                 Button("Сократить") { draft = "Сократи текст\n"; typing = true }
                 Button("Перевести") { draft = "Переведи на русский\n"; typing = true }
                 Button("Объяснить") { draft = "Объясни простыми словами\n"; typing = true }
             }
-            Button(role: .destructive) { clear() } label: { Label("Очистить диалог", systemImage: "trash") }
+            Button(role: .destructive) { clear() } label: { Label("Забыть контекст", systemImage: "trash") }
         } label: { Image(systemName: "ellipsis.circle").frame(minWidth: 30, minHeight: 44) }
         .accessibilityLabel("Действия Femme Soule")
     }
@@ -169,11 +184,10 @@ private struct AssistantScreen: View {
 
     var body: some View {
         GeometryReader { geo in
-            let showDialog = !acting && (source != nil || !history.isEmpty)
             let area = geo.frame(in: .global)
             let left = (point?.x ?? area.maxX) < area.midX
             let available = max(0, geo.size.height - 105)
-            let portraitWidth = min(geo.size.width * (showDialog ? 0.42 : 0.63), 270)
+            let portraitWidth = min(geo.size.width * 0.63, 270)
             let width = acting ? min(geo.size.width, 340) : min(portraitWidth, available * 1.65)
             let height = min(available, width * (acting ? 0.87 : (expanded ? 1.31 : 0.90)))
             ZStack(alignment: .bottomLeading) {
@@ -181,33 +195,20 @@ private struct AssistantScreen: View {
                     if typing { typing = false } else { close() }
                 }
                 VStack(alignment: .leading, spacing: 0) {
-                    HStack(alignment: .bottom, spacing: 4) {
-                        if let avatar = model.scene, !settings {
-                            ModelView(scene: avatar, speaking: voice.speaking, waiting: pending != nil, word: voice.word, shape: voice.shape,
-                                      listening: microphone.recording, composing: typing, reaction: reaction, fullBody: expanded && !acting, acting: acting, towardsLeft: left)
-                                .id(ObjectIdentifier(avatar))
-                                .frame(width: width, height: height)
-                                .opacity(appeared ? 1 : 0)
-                                .offset(x: offsetX(width: width, area: area, left: left),
-                                        y: appeared || reduceMotion ? 0 : height)
-                                .accessibilityLabel("Femme Soule, трёхмерная модель")
-                                .accessibilityHint("Коснитесь для приветствия или удерживайте для объятия")
-                        }
-                        if showDialog {
-                            conversation
-                                .padding(10)
-                                .frame(maxWidth: 440)
-                                .frame(height: max(60, min(geo.size.height - 120, 340)))
-                                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-                                .padding(.bottom, 6)
-                        }
-                    }.frame(maxWidth: .infinity, alignment: .leading)
-                    .animation(reduceMotion || acting ? nil : .easeInOut(duration: 0.32), value: showDialog)
+                    if let avatar = model.scene, !settings {
+                        ModelView(scene: avatar, speaking: voice.speaking, waiting: pending != nil, word: voice.word, shape: voice.shape,
+                                  listening: microphone.recording, composing: typing, reaction: reaction, fullBody: expanded && !acting, acting: acting, towardsLeft: left)
+                            .id(ObjectIdentifier(avatar))
+                            .frame(width: width, height: height)
+                            .opacity(appeared ? 1 : 0)
+                            .offset(x: offsetX(width: width, area: area, left: left),
+                                    y: appeared || reduceMotion ? 0 : height)
+                            .accessibilityLabel("Femme Soule, трёхмерная модель")
+                            .accessibilityHint("Коснитесь для приветствия или удерживайте для объятия")
+                    }
                     VStack(spacing: 4) {
-                        if model.scene == nil {
-                            Button { typing = false; choosingFile = true } label: {
-                                Label("Открыть Femme Soule в 3D", systemImage: "cube")
-                            }.buttonStyle(.bordered)
+                        if !acting {
+                            caption(maxHeight: min(112, max(44, geo.size.height * 0.18)))
                         }
                         if cloud { Text("Запрос получит OpenAI").font(.caption).foregroundColor(.secondary) }
                         composer
@@ -232,11 +233,10 @@ private struct AssistantScreen: View {
             try? await Task.sleep(nanoseconds: 35_000_000)
             guard !Task.isCancelled else { return }
             withAnimation(reduceMotion ? nil : .spring(response: 0.52, dampingFraction: 0.77)) { appeared = true }
-            if source == nil {
-                try? await Task.sleep(nanoseconds: 55_000_000)
-                if !Task.isCancelled && !settings && !choosingFile { typing = true }
-            }
+            try? await Task.sleep(nanoseconds: 55_000_000)
+            if !Task.isCancelled && !settings && !choosingFile { typing = true }
         }
+        .modifier(SelectedMessageTranslation(text: source?.text, presented: $translating))
         .fileImporter(isPresented: $choosingFile, allowedContentTypes: [.usdz]) { result in
             if case let .success(url) = result { model.load(url, save: true); typing = true }
         }
@@ -272,95 +272,85 @@ private struct AssistantScreen: View {
         .onDisappear { commandTask?.cancel(); microphone.stop(); cancel(); voice.stop() }
     }
 
-    private var conversation: some View {
-        ScrollViewReader { reader in
-            ScrollView {
-                VStack(alignment: .leading, spacing: 10) {
-                    if let source {
-                        sourceTools(source)
-                    }
-                    ForEach(history.indices, id: \.self) { i in
-                        let turn = history[i]
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text(turn.content).textSelection(.enabled)
-                            if turn.role == "assistant" {
-                                if let appendDraft {
-                                    Button("Добавить в черновик чата") {
-                                        appendDraft(turn.content)
-                                        dismiss()
-                                    }.font(.footnote.bold())
-                                }
-                                VStack(alignment: .leading, spacing: 8) {
-                                    Button("Копировать") { UIPasteboard.general.string = turn.content }
-                                    Button(voice.speaking ? "Стоп" : "Озвучить") {
-                                        if voice.speaking { voice.stop() } else { voice.speak(turn.content) }
-                                    }
-                                }.font(.footnote).disabled(microphone.busy)
-                            }
-                        }.padding(12)
-                        .background(turn.role == "user" ? Color.accentColor.opacity(0.14) : Color(uiColor: .secondarySystemBackground))
-                        .cornerRadius(16)
-                        .frame(maxWidth: .infinity, alignment: turn.role == "user" ? .trailing : .leading)
-                    }
-                    if pending != nil { HStack { ProgressView(); Text("Думаю…") } }
-                    Color.clear.frame(height: 1).id("end")
-                }.frame(maxWidth: .infinity, alignment: .leading)
+    private var latestAnswer: String? {
+        guard let last = history.last, last.role == "assistant" else { return nil }
+        return last.content
+    }
+
+    /// Keep a single answer in the input bar. Never resize or replace the avatar.
+    @ViewBuilder private func caption(maxHeight: CGFloat) -> some View {
+        if pending != nil {
+            ProgressView("Думаю…").font(.footnote).progressViewStyle(.circular)
+        } else if let answer = latestAnswer, draft.isEmpty, status == nil, problem == nil, !microphone.busy {
+            let text = Text(answer).font(.subheadline).textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading).fixedSize(horizontal: false, vertical: true)
+            if #available(iOS 16, *) {
+                ViewThatFits(in: .vertical) {
+                    text
+                    ScrollView { text }.id(reaction)
+                }.frame(maxHeight: maxHeight, alignment: .bottom)
+            } else {
+                ScrollView { text }.id(reaction).frame(height: maxHeight)
             }
-            .onChange(of: history.count) { _ in reader.scrollTo("end", anchor: .bottom) }
+        } else if let source, history.isEmpty, !source.text.isEmpty, draft.isEmpty, status == nil {
+            Menu {
+                sourceTools(source)
+            } label: {
+                Label(source.text, systemImage: "quote.bubble").font(.footnote).lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
         }
     }
 
-    private func sourceTools(_ source: AyuSource) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            if !AyuFlag.hideDetails.enabled { Text("Сообщение №\(source.key.id) · \(Date(timeIntervalSince1970: Double(source.timestamp)).formatted(date: .numeric, time: .standard))").font(.caption) }
-            if AyuFlag.peerId.enabled { Text("Peer ID  \(String(source.key.peer))").font(.caption.monospaced()).textSelection(.enabled) }
-            if !source.text.isEmpty {
-                Text(source.text).lineLimit(3).foregroundColor(.secondary)
-                #if canImport(Translation) && !targetEnvironment(macCatalyst)
-                if #available(iOS 18, *) {
-                    Button("Системный перевод") { typing = false; translating = true }
-                        .translationPresentation(isPresented: $translating, text: source.text)
-                }
-                #endif
-                AssistantPrompts(source: source.text) { draft = $0; typing = true }
-                    .disabled(!draft.isEmpty || pending != nil || microphone.busy)
+    @ViewBuilder private func sourceTools(_ source: AyuSource) -> some View {
+        if !AyuFlag.hideDetails.enabled {
+            Text("Сообщение №\(source.key.id) · \(Date(timeIntervalSince1970: Double(source.timestamp)).formatted(date: .numeric, time: .standard))")
+        }
+        if AyuFlag.peerId.enabled { Text("Peer ID  \(String(source.key.peer))") }
+        if !source.text.isEmpty {
+            #if canImport(Translation) && !targetEnvironment(macCatalyst)
+            if #available(iOS 18, *) {
+                Button("Системный перевод") { typing = false; translating = true }
             }
-            Menu("Действия с сообщением") {
-                if !source.text.isEmpty {
-                    if !AyuFlag.hideRepeater.enabled, let appendDraft {
-                        Button("Повторить в черновике") {
-                            appendDraft(source.text)
-                            dismiss()
-                        }
+            #endif
+            AssistantPrompts(source: source.text) { draft = $0; typing = true }
+                .disabled(!draft.isEmpty || pending != nil || microphone.busy)
+        }
+        Menu("Действия с сообщением") {
+            if !source.text.isEmpty {
+                if !AyuFlag.hideRepeater.enabled, let appendDraft {
+                    Button("Повторить в черновике") {
+                        appendDraft(source.text)
+                        dismiss()
                     }
-                    Button("Вставить в вопрос") { draft = source.text }.disabled(!draft.isEmpty || pending != nil || microphone.busy)
-                    if !AyuFlag.hideCard.enabled { Button("Копировать карточку") { copyCard(source) } }
-                    if !AyuFlag.hideFilterAction.enabled {
-                        Button("Добавить текст в фильтр") {
+                }
+                Button("Вставить в вопрос") { draft = source.text }.disabled(!draft.isEmpty || pending != nil || microphone.busy)
+                if !AyuFlag.hideCard.enabled { Button("Копировать карточку") { copyCard(source) } }
+                if !AyuFlag.hideFilterAction.enabled {
+                    Button("Добавить текст в фильтр") {
                         let old = UserDefaults.standard.string(forKey: AyuFlag.filtersKey) ?? ""
                         let rule = String(source.text.prefix(120)).replacingOccurrences(of: "\n", with: " ")
                         UserDefaults.standard.set(rule + "\n" + old, forKey: AyuFlag.filtersKey)
                     }
-                    }
-                }
-                if let account = source.account {
-                    Button(chatPrivate ? "Выключить призрака чата" : "Включить призрака чата") {
-                        chatPrivate.toggle()
-                        UserDefaults.standard.set(chatPrivate, forKey: AyuFlag.chatPrivacyKey(account: account, peer: source.key.peer))
-                        NotificationCenter.default.post(name: AyuFlag.changed, object: nil)
-                    }
-                }
-                if let account = source.account {
-                    ChatPrivacyMenu(account: account, peer: source.key.peer, journal: journal)
-                }
-                Button("Копировать ID") { UIPasteboard.general.string = String(source.key.id) }
-                if !AyuFlag.hideHider.enabled {
-                    Button("Скрыть до перезапуска") { journal.hide(source.key); hidden = true }
                 }
             }
-            if chatPrivate { Text("В этом чате скрыты чтение, набор, просмотр историй и загрузка. Статус онлайн настраивается отдельно.").font(.caption) }
-            if hidden { Text("Скроется при обновлении чата.").font(.caption) }
+            if let account = source.account {
+                Button(chatPrivate ? "Выключить призрака чата" : "Включить призрака чата") {
+                    chatPrivate.toggle()
+                    UserDefaults.standard.set(chatPrivate, forKey: AyuFlag.chatPrivacyKey(account: account, peer: source.key.peer))
+                    NotificationCenter.default.post(name: AyuFlag.changed, object: nil)
+                }
+            }
+            if let account = source.account {
+                ChatPrivacyMenu(account: account, peer: source.key.peer, journal: journal)
+            }
+            Button("Копировать ID") { UIPasteboard.general.string = String(source.key.id) }
+            if !AyuFlag.hideHider.enabled {
+                Button("Скрыть до перезапуска") { journal.hide(source.key); hidden = true }
+            }
         }
+        if chatPrivate { Text("В этом чате скрыты чтение, набор, просмотр историй и загрузка. Статус онлайн настраивается отдельно.").font(.caption) }
+        if hidden { Text("Скроется при обновлении чата.").font(.caption) }
     }
 
     private func copyCard(_ source: AyuSource) {
@@ -481,6 +471,7 @@ private struct AssistantScreen: View {
                 guard !Task.isCancelled else { return }
                 reaction += 1
                 history.append(AssistantTurn(role: "assistant", content: answer))
+                if history.count > 6 { history.removeFirst(history.count - 6) }
                 pending = nil
                 if (autoRead || dictated) && !settings && scene == .active { voice.speak(answer) }
                 dictated = false
@@ -492,6 +483,23 @@ private struct AssistantScreen: View {
                 problem = (error as? AssistantError)?.errorDescription ?? "Не удалось ответить. Проверьте подключение, язык модели и длину диалога."
             }
         }
+    }
+}
+
+private struct SelectedMessageTranslation: ViewModifier {
+    let text: String?
+    @Binding var presented: Bool
+
+    @ViewBuilder func body(content: Content) -> some View {
+        #if canImport(Translation) && !targetEnvironment(macCatalyst)
+        if #available(iOS 18, *), let text, !text.isEmpty {
+            content.translationPresentation(isPresented: $presented, text: text)
+        } else {
+            content
+        }
+        #else
+        content
+        #endif
     }
 }
 

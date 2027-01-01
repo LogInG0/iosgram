@@ -30,7 +30,7 @@ struct HostView: UIViewControllerRepresentable {
         let message = AyuSource(key: .init(peer: 5, id: 21, global: true),
                                 text: "Встречаемся в пятницу? Уточни, пожалуйста, во сколько.",
                                 timestamp: 1778429980, account: journal.account)
-        let parent = UIViewController()
+        let parent = UIHostingController(rootView: BackgroundList().ignoresSafeArea(.keyboard))
         parent.view.backgroundColor = .systemBackground
         let host = AyuPanel.make(journal: journal, source: CommandLine.arguments.contains("--message") ? message : nil)
         AyuPanel.attach(host, to: parent)
@@ -38,4 +38,28 @@ struct HostView: UIViewControllerRepresentable {
     }
 
     func updateUIViewController(_ controller: UIViewController, context: Context) {}
+}
+
+// Test-only background. A full-screen opaque panel would hide these rows.
+// No Telegram messages, account credentials or model assets are used here.
+private struct BackgroundList: View {
+    private let names = ["Избранное", "Команда", "Поездка", "Книжный клуб", "Музыка", "Проекты", "Заметки", "Встречи", "Семья", "Спорт", "Друзья", "Фотографии"]
+    private let icons = ["bookmark.fill", "person.3.fill", "airplane", "book.fill", "headphones", "folder.fill", "pencil", "calendar", "house.fill", "figure.walk", "person.2", "photo"]
+    var body: some View {
+        NavigationView {
+            List(names.indices, id: \.self) { i in
+                HStack(spacing: 12) {
+                    Image(systemName: icons[i]).font(.title2).foregroundColor(.white)
+                        .frame(width: 48, height: 48).background(Color.accentColor, in: Circle())
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(names[i]).font(.headline)
+                        Text(i == 1 ? "Встречаемся в пятницу?" : "Тестовый пример").font(.subheadline).foregroundColor(.secondary)
+                    }
+                }
+            }
+            .listStyle(.plain)
+            .navigationTitle("Чаты · Тест")
+            .navigationBarTitleDisplayMode(.inline)
+        }.navigationViewStyle(.stack)
+    }
 }
