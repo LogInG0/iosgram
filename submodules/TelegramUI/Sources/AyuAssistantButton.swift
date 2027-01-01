@@ -3,14 +3,24 @@ import UIKit
 /// A system shortcut to the assistant. The user can place it clear of the current conversation.
 final class AyuAssistantButton: UIButton {
     private var allowed = CGRect.zero
-    private var fraction = CGPoint(x: 1, y: 0.14)
+    private static let key = "iosgram.assistant.anchor"
+    private var fraction = CGPoint(x: 1, y: 1)
 
     override init(frame: CGRect) {
         super.init(frame: frame)
-        var style = UIButton.Configuration.tinted()
+        if let position = UserDefaults.standard.array(forKey: Self.key) as? [Double],
+           position.count == 2, position.allSatisfy({ (0...1).contains($0) }) {
+            fraction = CGPoint(x: position[0], y: position[1])
+        }
+        var style: UIButton.Configuration
+        if #available(iOS 26, *) {
+            style = .glass()
+        } else {
+            style = .tinted()
+            style.background.backgroundColor = .secondarySystemBackground
+        }
         style.image = UIImage(systemName: "sparkles")
         style.cornerStyle = .capsule
-        style.background.backgroundColor = .secondarySystemBackground
         configuration = style
         accessibilityLabel = "Femme Soule, открыть помощницу"
         addGestureRecognizer(UIPanGestureRecognizer(target: self, action: #selector(self.moveButton(_:))))
@@ -34,6 +44,9 @@ final class AyuAssistantButton: UIButton {
         let delta = recognizer.translation(in: parent)
         center = bounded(CGPoint(x: center.x + delta.x, y: center.y + delta.y))
         fraction = CGPoint(x: (center.x - allowed.minX) / max(1, allowed.width), y: (center.y - allowed.minY) / max(1, allowed.height))
+        if recognizer.state == .ended {
+            UserDefaults.standard.set([Double(fraction.x), Double(fraction.y)], forKey: Self.key)
+        }
         recognizer.setTranslation(.zero, in: parent)
     }
 }

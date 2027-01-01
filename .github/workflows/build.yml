@@ -106,7 +106,7 @@ jobs:
           if [[ "$TARGET" == "ipa" || "$TARGET" == "template" ]]; then
             config="$RUNNER_TEMP/ayu.json"
             mode=release_arm64
-            echo "build --features=disable_legacy_signing" >> .bazelrc
+            python3 -B tools/ayu/unsigned.py
           else
             config=build-system/appstore-configuration.json
             echo "build --//Telegram:disableProvisioningProfiles" >> .bazelrc
@@ -118,17 +118,6 @@ jobs:
             --configurationPath="$config" --codesigningInformationPath=build-system/fake-codesigning \
             --configuration="$mode" --buildNumber="$GITHUB_RUN_NUMBER"
 
-      - name: Remove placeholder profiles from the unsigned device build
-        if: inputs.target == 'template' || inputs.target == 'ipa'
-        run: |
-          set -euo pipefail
-          archive=bazel-bin/Telegram/Telegram.ipa
-          # Device extensions require the repo's placeholder profiles during Bazel analysis.
-          # Only change a copy of the output, preserving Bazel's cache.
-          cp "$archive" "$RUNNER_TEMP/Telegram.ipa"
-          zip -qd "$RUNNER_TEMP/Telegram.ipa" '*/embedded.mobileprovision'
-          mv "$RUNNER_TEMP/Telegram.ipa" "$archive"
-
       - name: Verify arm64 executable and destination platform
         if: inputs.target != 'check'
         env:
@@ -136,6 +125,10 @@ jobs:
         run: |
           set -euo pipefail
           archive=bazel-bin/Telegram/Telegram.ipa
+          if unzip -Z1 "$archive" | grep -E '/embedded[.]mobileprovision$'; then
+            echo "::error::Unexpected provisioning profile in unsigned archive"
+            exit 1
+          fi
           root=Payload/Telegram.app
           executable=$(unzip -p "$archive" "$root/Info.plist" | plutil -extract CFBundleExecutable raw -o - -)
           binary="$RUNNER_TEMP/iosgram-binary"

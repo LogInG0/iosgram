@@ -157,8 +157,10 @@ private struct AssistantScreen: View {
             let showDialog = !acting && (source != nil || !history.isEmpty)
             let area = geo.frame(in: .global)
             let left = (point?.x ?? area.maxX) < area.midX
-            let width = acting ? min(geo.size.width, 340) : min(geo.size.width * (showDialog ? 0.39 : 0.61), 270)
-            let height = max(0, min(geo.size.height - 105, width * (acting ? 0.87 : (expanded ? 1.31 : 0.94))))
+            let available = max(0, geo.size.height - 105)
+            let portraitWidth = min(geo.size.width * (showDialog ? 0.42 : 0.63), 270)
+            let width = acting ? min(geo.size.width, 340) : min(portraitWidth, available * 1.65)
+            let height = min(available, width * (acting ? 0.87 : (expanded ? 1.31 : 0.90)))
             ZStack(alignment: .bottomLeading) {
                 Color.clear.contentShape(Rectangle()).onTapGesture {
                     if typing { typing = false } else { close() }
@@ -172,7 +174,7 @@ private struct AssistantScreen: View {
                                 .frame(width: width, height: height)
                                 .opacity(appeared ? 1 : 0)
                                 .offset(x: offsetX(width: width, area: area, left: left),
-                                        y: appeared || reduceMotion ? 0 : height * 0.85)
+                                        y: appeared || reduceMotion ? 0 : height)
                                 .accessibilityLabel("Femme Soule, трёхмерная модель")
                         }
                         if showDialog {
@@ -184,6 +186,7 @@ private struct AssistantScreen: View {
                                 .padding(.bottom, 6)
                         }
                     }.frame(maxWidth: .infinity, alignment: .leading)
+                    .animation(reduceMotion || acting ? nil : .easeInOut(duration: 0.32), value: showDialog)
                     VStack(spacing: 4) {
                         if model.scene == nil {
                             Button { typing = false; choosingFile = true } label: {
@@ -208,12 +211,13 @@ private struct AssistantScreen: View {
             Button("Отмена", role: .cancel) {}
         }
         .padding(.horizontal, 8).padding(.bottom, 4)
+        .ignoresSafeArea(.keyboard, edges: .bottom)
         .task {
             try? await Task.sleep(nanoseconds: 35_000_000)
             guard !Task.isCancelled else { return }
             withAnimation(reduceMotion ? nil : .spring(response: 0.52, dampingFraction: 0.77)) { appeared = true }
             if source == nil {
-                try? await Task.sleep(nanoseconds: 295_000_000)
+                try? await Task.sleep(nanoseconds: 55_000_000)
                 if !Task.isCancelled && !settings && !choosingFile { typing = true }
             }
         }
