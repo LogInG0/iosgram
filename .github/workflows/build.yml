@@ -93,6 +93,21 @@ jobs:
               json.dump(config, f)
           PY
 
+      - name: Verify the Metal toolchain
+        if: inputs.target != 'check'
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          printf '#include <metal_stdlib>\nkernel void probe(uint t [[thread_position_in_grid]]) {}\n' > probe.metal
+          probe() {
+            xcrun -sdk iphoneos metal -c probe.metal -o probe.air &&
+              xcrun -sdk iphoneos metallib probe.air -o probe.metallib && test -s probe.metallib
+          }
+          if ! probe; then
+            xcodebuild -downloadComponent MetalToolchain
+            probe
+          fi
+
       - name: Fetch pinned dependencies
         if: inputs.target != 'check'
         run: git submodule update --init --recursive --depth 1 --jobs 4
@@ -114,9 +129,22 @@ jobs:
           fi
           # No Apple identities on hosted runners. Device archives must be signed after personalization.
           df -h .
-          python3 -u build-system/Make/Make.py build \
-            --configurationPath="$config" --codesigningInformationPath=build-system/fake-codesigning \
-            --configuration="$mode" --buildNumber="$GITHUB_RUN_NUMBER"
+          build_client() {
+            python3 -u build-system/Make/Make.py build \
+              --configurationPath="$config" --codesigningInformationPath=build-system/fake-codesigning \
+              --configuration="$mode" --buildNumber="$GITHUB_RUN_NUMBER"
+          }
+          if [[ "$TARGET" == "template" ]]; then
+            # Keep Bazel results on this host if Xcode's optional Metal component
+            # is interrupted while parallel tool invocations start.
+            if ! build_client 2>&1 | tee "$RUNNER_TEMP/compile.log"; then
+              grep -Eq 'Metal(lib)?Compile .+failed: \(User defined signal 1\)' "$RUNNER_TEMP/compile.log" || exit 1
+              xcrun -sdk iphoneos metallib "$RUNNER_TEMP/probe.air" -o "$RUNNER_TEMP/recheck.metallib"
+              build_client
+            fi
+          else
+            build_client
+          fi
 
       - name: Verify arm64 executable and destination platform
         if: inputs.target != 'check'
