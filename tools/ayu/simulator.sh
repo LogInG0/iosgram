@@ -20,7 +20,7 @@ if [[ -n "${2:-}" ]]; then
   bundle=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")
   test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleDisplayName' "$app/Info.plist")" = iosgram
 else
-ios=(xcrun --sdk iphonesimulator swiftc -target arm64-apple-ios15.0-simulator -sdk "$(xcrun --sdk iphonesimulator --show-sdk-path)")
+ios=(xcrun --sdk iphonesimulator swiftc -target "$(uname -m)-apple-ios15.0-simulator" -sdk "$(xcrun --sdk iphonesimulator --show-sdk-path)")
 app="$work/Panel.app"
 mkdir -p "$app"
 "${ios[@]}" -emit-library -static -emit-module -module-name TelegramCore \

@@ -155,3 +155,14 @@ for i in 0...90 {
 }
 precondition(wink.jaw < 0.001)
 print("PASS: independent wink, cheek movement and speech pause")
+for id in Array(223...296) + Array(56...91) {
+    let samples = (0..<192).map { step -> SIMD3<Double> in
+        let motion = SecondaryMotion(time: Double(step) / 24, momentum: 0, emphasis: 0, tilt: 0)
+        return motion.angles(id)
+    }
+    precondition(samples.contains { $0 != samples[0] })
+    for (a,b) in zip(samples, samples.dropFirst() + [samples[0]]) {
+        for k in 0...2 { precondition(abs(a[k] - b[k]) < 0.02 && abs(a[k]) < 0.7) }
+    }
+}
+print("PASS: hair strands, 16 skirt panels and 10 tail joints across the loop seam")

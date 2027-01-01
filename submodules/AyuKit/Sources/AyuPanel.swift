@@ -55,7 +55,7 @@ private struct AssistantScreen: View {
     @State private var confirmation: AssistantAction?
     @State private var commandTask: Task<Void, Never>?
     @State private var acting = false
-    @State private var pressing = false
+    @State private var executing = false
     @State private var point: CGPoint?
     @State private var status: String?
     @Environment(\.scenePhase) private var scene
@@ -147,8 +147,9 @@ private struct AssistantScreen: View {
         GeometryReader { geo in
             let showDialog = !acting && (source != nil || !history.isEmpty)
             let area = geo.frame(in: .global)
-            let width = min(geo.size.width * (showDialog ? 0.36 : 0.53), 240)
-            let height = max(0, min(geo.size.height - 105, width * (expanded ? 2.1 : 1.24)))
+            let left = (point?.x ?? area.maxX) < area.midX
+            let width = acting ? min(geo.size.width, 340) : min(geo.size.width * (showDialog ? 0.39 : 0.61), 270)
+            let height = max(0, min(geo.size.height - 105, width * (acting ? 0.87 : (expanded ? 1.31 : 0.94))))
             ZStack(alignment: .bottomLeading) {
                 Color.clear.contentShape(Rectangle()).onTapGesture {
                     if typing { typing = false } else { close() }
@@ -157,11 +158,11 @@ private struct AssistantScreen: View {
                     HStack(alignment: .bottom, spacing: 4) {
                         if let avatar = model.scene, !settings {
                             ModelView(scene: avatar, speaking: voice.speaking, waiting: pending != nil, word: voice.word,
-                                      listening: microphone.recording, composing: typing, reaction: reaction, fullBody: expanded && !acting, acting: acting)
+                                      listening: microphone.recording, composing: typing, reaction: reaction, fullBody: expanded && !acting, acting: acting, towardsLeft: left)
                                 .id(ObjectIdentifier(avatar))
                                 .frame(width: width, height: height)
                                 .opacity(appeared ? 1 : 0)
-                                .offset(x: offsetX(width: width, total: geo.size.width),
+                                .offset(x: offsetX(width: width, area: area, left: left),
                                         y: appeared || reduceMotion ? 0 : height * 0.85)
                                 .accessibilityLabel("Femme Soule, трёхмерная модель")
                         }
@@ -173,7 +174,7 @@ private struct AssistantScreen: View {
                                 .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
                                 .padding(.bottom, 6)
                         }
-                    }.frame(maxWidth: .infinity, alignment: .leading).clipped()
+                    }.frame(maxWidth: .infinity, alignment: .leading)
                     VStack(spacing: 4) {
                         if model.scene == nil {
                             Button { typing = false; choosingFile = true } label: {
@@ -183,19 +184,14 @@ private struct AssistantScreen: View {
                         if cloud { Text("Запрос получит OpenAI").font(.caption).foregroundColor(.secondary) }
                         composer
                     }
-                    .disabled(acting)
+                    .disabled(executing)
                     .padding(.horizontal, 10).padding(.vertical, 5)
                     .frame(maxWidth: 620)
                     .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                    .frame(height: acting ? 0 : nil)
                     .opacity(acting ? 0 : 1)
                 }
                 .offset(y: tabOffset(bottom: area.maxY, height: height))
-                if pressing, let point, !reduceMotion {
-                    Image(systemName: "hand.tap.fill").font(.title).foregroundStyle(.tint)
-                        .position(x: point.x - geo.frame(in: .global).minX, y: point.y - geo.frame(in: .global).minY)
-                        .transition(.scale)
-                        .allowsHitTesting(false)
-                }
             }
         }
         .alert(confirmation?.confirmation ?? "", isPresented: Binding(get: { confirmation != nil }, set: { if !$0 { confirmation = nil } }), presenting: confirmation) { command in
@@ -236,7 +232,7 @@ private struct AssistantScreen: View {
             if !enabled { apiKey = "" }
         }
         .onChange(of: scene) { phase in
-            if phase != .active { commandTask?.cancel(); acting = false; pressing = false; point = nil; voice.stop(); if microphone.recording { microphone.stop() } }
+            if phase != .active { commandTask?.cancel(); acting = false; executing = false; point = nil; voice.stop(); if microphone.recording { microphone.stop() } }
             if phase == .background { microphone.stop(); cancel(); if !choosingFile && !settings { dismiss() } }
         }
         .onAppear {
@@ -376,18 +372,18 @@ private struct AssistantScreen: View {
 
     private func tabOffset(bottom: CGFloat, height: CGFloat) -> CGFloat {
         guard acting, !reduceMotion, let point else { return 0 }
-        // The reaching hand is about 14% above the bottom of the waist-up camera.
-        return point.y - bottom + (cloud ? 74 : 54) + height * 0.14
+        return point.y - bottom + height * 0.32
     }
 
-    private func offsetX(width: CGFloat, total: CGFloat) -> CGFloat {
+    private func offsetX(width: CGFloat, area: CGRect, left: Bool) -> CGFloat {
         if !appeared && !reduceMotion { return -width * 0.45 }
         guard acting, !reduceMotion, let point else { return 0 }
-        return min(max(0, total - width), max(0, point.x - 8 - width * 0.86))
+        return point.x - area.minX - width * (left ? 0.11 : 0.89)
     }
 
     private func beginAction(_ command: AssistantAction) {
-        guard let perform, !acting else { return }
+        guard let perform, !executing else { return }
+        executing = true
         voice.stop()
         problem = nil
         typing = false
@@ -396,29 +392,32 @@ private struct AssistantScreen: View {
             guard !Task.isCancelled && scene == .active else { return }
             withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.52)) {
                 point = target(command)
-                acting = true
+                acting = !reduceMotion && model.scene != nil
             }
             if !reduceMotion && model.scene != nil {
-                try? await Task.sleep(nanoseconds: 680_000_000)
-                guard !Task.isCancelled else { return }
-                withAnimation(.easeInOut(duration: 0.11)) { pressing = true }
-                try? await Task.sleep(nanoseconds: 130_000_000)
+                try? await Task.sleep(nanoseconds: 805_000_000)
             }
-            pressing = false
             guard !Task.isCancelled && scene == .active else { return }
+            status = "Выполняю…"
             perform(command) { result in
+                executing = false
                 if let result {
                     withAnimation(reduceMotion ? nil : .easeOut(duration: 0.42)) { acting = false; point = nil }
                     reaction += 1
                     status = result
                     draft = ""
-                } else { close() }
+                } else {
+                    commandTask = Task { @MainActor in
+                        if acting { try? await Task.sleep(nanoseconds: 180_000_000) }
+                        if !Task.isCancelled { close() }
+                    }
+                }
             }
         }
     }
 
     private func send() {
-        guard !acting && !microphone.busy && pending == nil else { return }
+        guard !executing && !microphone.busy && pending == nil else { return }
         microphone.stop()
         let prompt = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !prompt.isEmpty else { return }

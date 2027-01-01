@@ -91,7 +91,7 @@ struct AssistantGesture {
             let v = min(1, max(0, t))
             return v * v * (3 - 2 * v)
         }
-        yaw = 3.02 * ease(age / 0.54)
+        yaw = 2.83 * ease(age / 0.54)
         reach = ease((age - 0.28) / 0.38)
         press = ease((age - 0.64) / 0.15) * (1 - ease((age - 0.8) / 0.15))
     }

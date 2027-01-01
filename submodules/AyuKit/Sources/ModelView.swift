@@ -114,6 +114,7 @@ struct ModelSettings: View {
 final class RigDriver: NSObject, SCNSceneRendererDelegate {
     private struct Input {
         var acting = false
+        var towardsLeft = false
         var turnTime: Double = 0
         var listening = false
         var composing = false
@@ -137,6 +138,12 @@ final class RigDriver: NSObject, SCNSceneRendererDelegate {
     private var initialCamera: (SCNVector3, Double)?
     private var start: Double?
     private var fullBody: Bool?
+    private var secondary: [(SCNNode, SCNVector3, Int)] = []
+    private var angularVelocity = 0.0
+    private var arms = [ArmRig]()
+    private var basePivot = SIMD3<Float>.zero
+    private var returningReach: Float = 0
+    private var towardsLeft = false
     private var returningFrom = 0.0
     private var bones: [(SCNNode, SCNVector3, String)] = []
     private var weights: [(SCNMorpher, Int, String, CGFloat)] = []
@@ -150,9 +157,20 @@ final class RigDriver: NSObject, SCNSceneRendererDelegate {
                 if seen.insert(ObjectIdentifier(candidate)).inserted { nodes.append(candidate) }
             }
         }
+        let bindings = Dictionary(nodes.map { (Self.key($0.name), $0) }, uniquingKeysWith: { a, _ in a })
+        arms = [true, false].compactMap { ArmRig(joints: bindings, left: $0) }
+        if arms.count != 2 { arms.removeAll() }
         for node in nodes {
             let name = Self.key(node.name)
-            if name == "assistantpivot" { pivot = node }
+            if !arms.isEmpty {
+                let number = Int(name.drop(while: { !$0.isNumber })) ?? (name == "neck" ? 51 : -1)
+                if (56...91).contains(number) || (192...296).contains(number) || number == 51 ||
+                    [92, 93, 95, 97, 99, 102, 103, 104, 125, 134, 135, 136, 141, 142, 144, 146, 148, 151, 152, 153, 174, 183, 184, 185].contains(number) {
+                    secondary.append((node, node.eulerAngles, number))
+                    continue
+                }
+            }
+            if name == "assistantpivot" { pivot = node; basePivot = node.simdPosition }
             if name == "assistantcamera", let camera = node.camera {
                 initialCamera = (node.position, camera.orthographicScale)
             }
@@ -181,13 +199,14 @@ final class RigDriver: NSObject, SCNSceneRendererDelegate {
         if bones.isEmpty && weights.isEmpty {
             return "Совместимые кости и морфы не найдены. Модель будет неподвижной."
         }
+        if arms.count == 2 { return "Femme Soule · обе руки, пальцы, лицо, хвост, юбка и волосы" }
         let jaw = sliders.contains { $0.2 == "fsspeakdown" } || bones.contains { $0.2 == "jaw" } || weights.contains { $0.2 == "jawopen" }
         return "Костей — \(bones.count + sliders.count), морфов — \(weights.count). " +
             (jaw ? "Движение губ доступно." : "Для движения губ нужен Jaw или JawOpen.")
     }
 
     private static func key(_ name: String?) -> String {
-        (name ?? "").lowercased().replacingOccurrences(of: "mixamorig", with: "").filter { $0.isLetter || $0.isNumber }
+        String((name ?? "").split(separator: "/").last ?? "").lowercased().replacingOccurrences(of: "mixamorig", with: "").filter { $0.isLetter || $0.isNumber }
     }
 
     func frame(_ camera: SCNNode?, full: Bool) {
@@ -199,11 +218,12 @@ final class RigDriver: NSObject, SCNSceneRendererDelegate {
         camera.camera?.orthographicScale = scale * (full ? 1 : 0.54)
     }
 
-    func set(speaking: Bool, waiting: Bool, still: Bool, word: Int, listening: Bool, composing: Bool, reaction: Int, acting: Bool) {
+    func set(speaking: Bool, waiting: Bool, still: Bool, word: Int, listening: Bool, composing: Bool, reaction: Int, acting: Bool, towardsLeft: Bool) {
         lock.lock()
         defer { lock.unlock() }
         if acting && !input.acting { input.turnTime = CACurrentMediaTime() }
         input.acting = acting
+        input.towardsLeft = towardsLeft
         input.listening = listening
         input.composing = composing
         if input.reaction != reaction {
@@ -250,12 +270,26 @@ final class RigDriver: NSObject, SCNSceneRendererDelegate {
         let deltaTime = time - previous
         previous = time
         let gesture = AssistantGesture(age: current.acting && !current.still ? clock - current.turnTime : 0)
+        let lastYaw = returningFrom
         if current.still || current.acting {
-            returningFrom = gesture.yaw
+            towardsLeft = current.towardsLeft
+            returningFrom = gesture.yaw * (towardsLeft ? -1 : 1)
+            returningReach = Float(gesture.reach)
         } else {
+            returningReach *= Float(exp(-max(0, min(0.1, deltaTime)) * 9))
             returningFrom *= exp(-max(0, min(0.1, deltaTime)) * 7)
         }
         pivot?.eulerAngles.y = Float(returningFrom)
+        let dt = max(0.001, min(0.1, deltaTime))
+        let velocity = (returningFrom - lastYaw) / (dt * 6)
+        angularVelocity += (velocity - angularVelocity) * min(1, 9 * dt)
+        let motionTime = current.still ? 0 : elapsed
+        let dynamics = SecondaryMotion(time: motionTime, momentum: current.still ? 0 : angularVelocity,
+                                       emphasis: motion.jaw, tilt: -motion.hair)
+        for (node, _, number) in secondary {
+            let a = dynamics.angles(number)
+            node.eulerAngles = SCNVector3(Float(a.x), Float(a.y), Float(a.z))
+        }
         let wave = current.still ? 0 : max(0, 1 - age) * sin(min(age, 1) * Double.pi)
         for (node, _, name) in sliders {
             var position = SCNVector3Zero
@@ -265,6 +299,7 @@ final class RigDriver: NSObject, SCNSceneRendererDelegate {
             node.position = position
         }
         for (node, base, name) in bones {
+            if !arms.isEmpty && (name.hasPrefix("upperarm") || name.hasPrefix("elbow") || name.hasPrefix("n")) { continue }
             var angles = base
             switch name {
             case "head":
@@ -299,6 +334,25 @@ final class RigDriver: NSObject, SCNSceneRendererDelegate {
             }
             node.eulerAngles = angles
         }
+        if !arms.isEmpty, let pivot {
+            let beat = 0.24 + 0.2 * sin(elapsed * 2.36) + 0.37 * motion.jaw + 0.57 * wave
+            for arm in arms {
+                arm.pose(time: Float(motionTime), beat: current.still ? 0.24 : Float(beat), reach: returningReach,
+                         press: Float(gesture.press), towardsLeft: towardsLeft)
+            }
+            pivot.simdPosition = basePivot
+            if gesture.press > 0, let camera = renderer.pointOfView, let lens = camera.camera {
+                let tip = arms[towardsLeft ? 0 : 1].contact(in: pivot, unit: unit)
+                let size = renderer.currentViewport.size
+                let height = Float(lens.orthographicScale)
+                let width = height * Float(size.width / max(1, size.height))
+                let anchor = camera.simdPosition + SIMD3<Float>(width * (towardsLeft ? -0.39 : 0.39), -height * 0.18, 0)
+                let correction = SIMD3<Float>(anchor.x - tip.x, anchor.y - tip.y, 0)
+                if simd_length(correction) < height * 0.2 {
+                    pivot.simdPosition = basePivot + correction * Float(gesture.press)
+                }
+            }
+        }
         for (morpher, index, name, base) in weights {
             let value: Double
             if name.hasPrefix("eyeblink") { value = name.hasSuffix("right") ? motion.rightBlink : motion.blink }
@@ -311,8 +365,11 @@ final class RigDriver: NSObject, SCNSceneRendererDelegate {
 
     func reset() {
         pivot?.eulerAngles.y = 0
+        pivot?.simdPosition = basePivot
         for (node, base, _) in sliders { node.position = base }
         for (node, base, _) in bones { node.eulerAngles = base }
+        for (node, base, _) in secondary { node.eulerAngles = base }
+        for arm in arms { arm.reset() }
         for (morpher, index, _, base) in weights { morpher.setWeight(base, forTargetAt: index) }
     }
 }
@@ -327,6 +384,7 @@ struct ModelView: UIViewRepresentable {
     let reaction: Int
     let fullBody: Bool
     let acting: Bool
+    let towardsLeft: Bool
     @Environment(\.accessibilityReduceMotion) private var still
     @Environment(\.scenePhase) private var phase
 
@@ -348,7 +406,7 @@ struct ModelView: UIViewRepresentable {
 
     func updateUIView(_ view: SCNView, context: Context) {
         context.coordinator.frame(view.pointOfView, full: fullBody)
-        context.coordinator.set(speaking: speaking, waiting: waiting, still: still, word: word, listening: listening, composing: composing, reaction: reaction, acting: acting)
+        context.coordinator.set(speaking: speaking, waiting: waiting, still: still, word: word, listening: listening, composing: composing, reaction: reaction, acting: acting, towardsLeft: towardsLeft)
         view.isPlaying = phase == .active && !still
         view.setNeedsDisplay()
     }

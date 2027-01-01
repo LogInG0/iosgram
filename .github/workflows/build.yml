@@ -14,7 +14,7 @@ permissions:
 
 jobs:
   ios:
-    runs-on: xcode-27
+    runs-on: ${{ inputs.target == 'check' && 'macos-26-intel' || 'xcode-27' }}
     timeout-minutes: 330
     steps:
       - uses: actions/checkout@v4
