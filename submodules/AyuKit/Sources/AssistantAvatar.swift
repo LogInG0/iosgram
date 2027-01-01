@@ -6,6 +6,7 @@ final class AssistantVoice: NSObject, ObservableObject, AVSpeechSynthesizerDeleg
     private let synth = AVSpeechSynthesizer()
     private var current: AVSpeechUtterance?
     @Published var speaking = false
+    private(set) var shape = Articulation("")
     @Published var word: Int = 0
 
     override init() {
@@ -19,6 +20,7 @@ final class AssistantVoice: NSObject, ObservableObject, AVSpeechSynthesizerDeleg
         phrase.voice = AVSpeechSynthesisVoice(language: "ru-RU")
         phrase.pitchMultiplier = 1.12
         phrase.rate = 0.49
+        shape = Articulation("")
         current = phrase
         speaking = true
         synth.speak(phrase)
@@ -31,8 +33,12 @@ final class AssistantVoice: NSObject, ObservableObject, AVSpeechSynthesizerDeleg
     }
 
     func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, willSpeakRangeOfSpeechString range: NSRange, utterance: AVSpeechUtterance) {
+        let shape = Articulation((utterance.speechString as NSString).substring(with: range))
         DispatchQueue.main.async {
-            if self.current === utterance { self.word += 1 }
+            if self.current === utterance {
+                self.shape = shape
+                self.word += 1
+            }
         }
     }
 
