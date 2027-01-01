@@ -208,3 +208,39 @@ defaults.set(true, forKey: oneChat)
 precondition(AyuFlag.silentSend(account: 801, peer: 21) && !AyuFlag.silentSend(account: 802, peer: 21))
 defaults.removeObject(forKey: oneChat)
 print("PASS: local chat overrides, exclusion removes old entries and prevents new ones")
+
+for fps in [24, 30, 60, 120] {
+    var performance = Performance()
+    let step = 1.0 / Double(fps)
+    var start = [SIMD3<Double>]()
+    var changed = Set<Int>()
+    for i in 0..<(fps * 8) {
+        let t = Double(i) * step
+        let age = t - 5
+        let action = AssistantGesture(age: age)
+        let before = performance.ponder
+        performance.update(time: t, dt: step, tapAge: t, wordAge: t.truncatingRemainder(dividingBy: 0.4),
+                           listening: t < 1.7, composing: false, thinking: t >= 1.7 && t < 3.2,
+                           speaking: t >= 3.2 && t < 5, acting: t >= 5 && t < 6.1, towardsLeft: false)
+        precondition(abs(performance.ponder - before) < 4.1 * step)
+        if i == fps { precondition(performance.wave > 0.94) }
+        if i == fps * 3 { precondition(performance.ponder > 0.98) }
+        if i == fps * 4 { precondition(performance.offer > 0.42 && performance.ponder < 0.04) }
+        if i == fps * 6 { precondition(performance.offer < 0.01 && performance.hip < 0.01) }
+        for index in 0..<30 {
+            let digit = (index / 3) % 5
+            let left = index >= 15
+            let finger = performance.finger(digit, joint: index % 3, time: t, left: left,
+                pointing: left || t > 6.1 ? 0 : action.reach, press: action.press)
+            for k in 0...2 { precondition(finger[k].isFinite && abs(finger[k]) < 1.45) }
+            if i == 0 { start.append(finger) }
+            if abs(start[index].z - finger.z) > 0.03 { changed.insert(index) }
+            if !left && action.press > 0.9 {
+                if digit == 3 { precondition(abs(finger.z) < 0.06) }
+                if digit < 3 { precondition(abs(finger.z) > 0.58) }
+            }
+        }
+    }
+    precondition(changed.count == 30)
+}
+print("PASS: reaction transitions and independent motion of 30 finger joints at four frame rates")

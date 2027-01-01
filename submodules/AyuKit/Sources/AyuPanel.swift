@@ -1,4 +1,7 @@
 import SwiftUI
+#if canImport(Translation)
+import Translation
+#endif
 import UniformTypeIdentifiers
 import TelegramCore
 import UIKit
@@ -293,7 +296,7 @@ private struct AssistantScreen: View {
             if AyuFlag.peerId.enabled { Text("Peer ID  \(String(source.key.peer))").font(.caption.monospaced()).textSelection(.enabled) }
             if !source.text.isEmpty {
                 Text(source.text).lineLimit(3).foregroundColor(.secondary)
-                #if !targetEnvironment(macCatalyst)
+                #if canImport(Translation) && !targetEnvironment(macCatalyst)
                 if #available(iOS 18, *) {
                     Button("Системный перевод") { typing = false; translating = true }
                         .translationPresentation(isPresented: $translating, text: source.text)

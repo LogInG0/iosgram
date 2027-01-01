@@ -5,7 +5,7 @@ import UIKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Optional, device-local USDZ viewer. No model is downloaded or bundled.
+/// Optional, device-local USDZ viewer. Loads a local file or a personalized bundle.
 @MainActor
 final class LocalModel: ObservableObject {
     @Published private(set) var scene: SCNScene?
@@ -132,6 +132,7 @@ final class RigDriver: NSObject, SCNSceneRendererDelegate {
     private var input = Input()
     private var previous: Double = 0
     private var motion = RigMotion()
+    private var performance = Performance()
     private var sliders: [(SCNNode, SCNVector3, String)] = []
     private var unit: Float = 1
     private weak var pivot: SCNNode?
@@ -165,7 +166,7 @@ final class RigDriver: NSObject, SCNSceneRendererDelegate {
             if !arms.isEmpty {
                 let number = Int(name.drop(while: { !$0.isNumber })) ?? (name == "neck" ? 51 : -1)
                 if (56...91).contains(number) || (192...296).contains(number) || number == 51 ||
-                    [92, 93, 95, 97, 99, 102, 103, 104, 125, 134, 135, 136, 141, 142, 144, 146, 148, 151, 152, 153, 174, 183, 184, 185].contains(number) {
+                    [92, 93, 95, 97, 99, 125, 134, 135, 136, 141, 142, 144, 146, 148, 174, 183, 184, 185].contains(number) {
                     secondary.append((node, node.eulerAngles, number))
                     continue
                 }
@@ -263,10 +264,15 @@ final class RigDriver: NSObject, SCNSceneRendererDelegate {
         let strength = max(0, min(1, 2 - age))
         if current.still {
             motion = RigMotion()
+            performance = Performance()
         } else {
+            performance.update(time: elapsed, dt: time - previous, tapAge: age, wordAge: clock - current.wordTime,
+                               listening: current.listening, composing: current.composing, thinking: current.waiting,
+                               speaking: current.speaking, acting: current.acting, towardsLeft: current.towardsLeft)
             motion.update(time: elapsed, dt: time - previous, lookX: current.x * strength + (current.listening ? 0.46 : 0), lookY: current.y * strength + (current.composing ? 0.59 : 0),
                           tapAge: age, wordAge: clock - current.wordTime, thinking: current.waiting, speaking: current.speaking)
         }
+        let expression = performance.expression(motion)
         let deltaTime = time - previous
         previous = time
         let gesture = AssistantGesture(age: current.acting && !current.still ? clock - current.turnTime : 0)
@@ -285,15 +291,15 @@ final class RigDriver: NSObject, SCNSceneRendererDelegate {
         angularVelocity += (velocity - angularVelocity) * min(1, 9 * dt)
         let motionTime = current.still ? 0 : elapsed
         let dynamics = SecondaryMotion(time: motionTime, momentum: current.still ? 0 : angularVelocity,
-                                       emphasis: motion.jaw, tilt: -motion.hair)
+                                       emphasis: motion.jaw, tilt: -motion.hair + performance.head.z * 0.74)
         for (node, _, number) in secondary {
-            let a = dynamics.angles(number)
+            let a = dynamics.angles(number) + performance.leg(number)
             node.eulerAngles = SCNVector3(Float(a.x), Float(a.y), Float(a.z))
         }
         let wave = current.still ? 0 : max(0, 1 - age) * sin(min(age, 1) * Double.pi)
         for (node, _, name) in sliders {
             var position = SCNVector3Zero
-            let offset = motion.faceOffset(name)
+            let offset = expression.faceOffset(name)
             position.y += unit * Float(offset.y)
             position.z += unit * Float(offset.z)
             node.position = position
@@ -303,11 +309,14 @@ final class RigDriver: NSObject, SCNSceneRendererDelegate {
             var angles = base
             switch name {
             case "head":
-                angles.x += Float(motion.headX)
-                angles.y += Float(motion.headY)
-                angles.z += Float(motion.headZ)
+                angles.x += Float(expression.headX)
+                angles.y += Float(expression.headY)
+                angles.z += Float(expression.headZ)
             case "hair", "hairl", "hairr": angles.z += Float(motion.hair)
-            case "chest", "spine2": angles.x += Float(motion.shoulder)
+            case "chest", "spine2":
+                angles.x += Float(motion.shoulder + performance.chest.x)
+                angles.y += Float(performance.chest.y)
+                angles.z += Float(performance.chest.z)
             case "upperarml", "upperarmr":
                 angles.z += Float((name == "upperarml" ? 1 : -1) * (motion.shoulder + 0.12 * wave))
                 if name == "upperarmr" {
@@ -338,9 +347,9 @@ final class RigDriver: NSObject, SCNSceneRendererDelegate {
             let beat = 0.24 + 0.2 * sin(elapsed * 2.36) + 0.37 * motion.jaw + 0.57 * wave
             for arm in arms {
                 arm.pose(time: Float(motionTime), beat: current.still ? 0.24 : Float(beat), reach: returningReach,
-                         press: Float(gesture.press), towardsLeft: towardsLeft)
+                         press: Float(gesture.press), towardsLeft: towardsLeft, pose: performance)
             }
-            pivot.simdPosition = basePivot
+            pivot.simdPosition = basePivot + SIMD3<Float>(performance.offset) * unit
             if gesture.press > 0, let camera = renderer.pointOfView, let lens = camera.camera {
                 let tip = arms[towardsLeft ? 0 : 1].contact(in: pivot, unit: unit)
                 let size = renderer.currentViewport.size
@@ -349,7 +358,7 @@ final class RigDriver: NSObject, SCNSceneRendererDelegate {
                 let anchor = camera.simdPosition + SIMD3<Float>(width * (towardsLeft ? -0.39 : 0.39), -height * 0.18, 0)
                 let correction = SIMD3<Float>(anchor.x - tip.x, anchor.y - tip.y, 0)
                 if simd_length(correction) < height * 0.2 {
-                    pivot.simdPosition = basePivot + correction * Float(gesture.press)
+                    pivot.simdPosition += correction * Float(gesture.press)
                 }
             }
         }
@@ -398,7 +407,7 @@ struct ModelView: UIViewRepresentable {
         view.scene = scene
         view.pointOfView = scene.rootNode.childNode(withName: "AssistantCamera", recursively: false)
         view.autoenablesDefaultLighting = true
-        view.preferredFramesPerSecond = 30
+        view.preferredFramesPerSecond = ProcessInfo.processInfo.isLowPowerModeEnabled ? 30 : 60
         view.delegate = context.coordinator
         view.addGestureRecognizer(UITapGestureRecognizer(target: context.coordinator, action: #selector(RigDriver.tap(_:))))
         return view

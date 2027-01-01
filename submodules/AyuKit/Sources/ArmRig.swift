@@ -18,8 +18,8 @@ final class ArmRig {
               let upper = joints["upperarm" + side], let elbow = joints["elbow" + side],
               let hand = joints["hand" + side] else { return nil }
         let start = left ? 106 : 155
-        let fingers = (0..<4).map { finger in
-            (0..<3).compactMap { joints["n" + String(start + finger * 4 + $0)] }
+        let fingers = [0, 4, 8, 12, -4].map { offset in
+            (0..<3).compactMap { joints["n" + String(start + offset + $0)] }
         }
         guard fingers.allSatisfy({ $0.count == 3 }) else { return nil }
         self.upper = upper
@@ -38,14 +38,37 @@ final class ArmRig {
         for (node, base) in original { node.simdOrientation = base }
     }
 
+    // Local rotations fitted to the normalized shoulders, cuffs and palms.
+    // Interpolate in joint space so the elbow cannot flip when the wrist rises.
+    private static let greeting = [
+        simd_quatf(ix: -0.07531, iy: 0.05533, iz: -0.21648, r: 0.97180),
+        simd_quatf(ix: -0.28338, iy: 0.23829, iz: -0.55744, r: 0.74308),
+        simd_quatf(ix: -0.00661, iy: -0.11745, iz: -0.29821, r: 0.94722)
+    ]
+    private static let chin = [
+        simd_quatf(ix: -0.24270, iy: 0.17416, iz: 0.18667, r: 0.93591),
+        simd_quatf(ix: -0.66687, iy: 0.56078, iz: 0.33160, r: 0.36173),
+        simd_quatf(ix: 0.42789, iy: 0.48923, iz: -0.18485, r: 0.73715)
+    ]
+    private static let palm = [
+        simd_quatf(ix: -0.04170, iy: 0.03000, iz: 0.02930, r: 0.99820),
+        simd_quatf(ix: -0.41390, iy: 0.34810, iz: -0.30590, r: 0.78360),
+        simd_quatf(ix: 0.49320, iy: 0.24210, iz: -0.25450, r: 0.79580)
+    ]
+    private static let akimbo = [
+        simd_quatf(ix: -0.00129, iy: -0.00141, iz: 0.10328, r: 0.99465),
+        simd_quatf(ix: -0.22386, iy: -0.18825, iz: -0.68240, r: 0.66991),
+        simd_quatf(ix: 0.06847, iy: 0.06219, iz: -0.02349, r: 0.99544)
+    ]
+
     /// Aim each segment in its parent's coordinates. Cuffs follow the forearm.
-    func pose(time: Float, beat: Float, reach: Float, press: Float, towardsLeft: Bool) {
+    func pose(time: Float, beat: Float, reach: Float, press: Float, towardsLeft: Bool, pose: Performance) {
         let left = sign > 0
         let blend: Float = left == towardsLeft ? reach : 0
         let rest: [Vector] = [
-            Vector(left ? 0.49 + 0.14 * beat : 0.29, -1, 0.16),
-            left ? Vector(0.42 - 0.38 * beat, -0.95 + 0.41 * beat, 0.52 + 0.36 * beat) : Vector(-0.48, -0.18 + beat * 0.49, 0.85),
-            left ? Vector(0.27 - 0.35 * beat, -0.9 + 0.62 * beat, 0.39 + 0.55 * beat) : Vector(-0.65, -0.25 + beat * 0.55, 0.75)
+            Vector(0.49 + 0.14 * beat, -1, 0.16),
+            Vector(0.42 - 0.38 * beat, -0.95 + 0.41 * beat, 0.52 + 0.36 * beat),
+            Vector(0.27 - 0.35 * beat, -0.9 + 0.62 * beat, 0.39 + 0.55 * beat)
         ]
         let extended = [Vector(0.62, -0.85, 0.16), Vector(0.47, -0.75 + 0.24 * press, 0.50 + 0.52 * press),
                         Vector(0.59, -0.27 - 0.12 * press, 0.82)]
@@ -54,16 +77,23 @@ final class ArmRig {
             var axis = simd_normalize(rest[k]) * (1 - blend) + simd_normalize(extended[k]) * blend
             axis.x *= sign
             let local = simd_quatf(from: axes[k], to: rotation.inverse.act(simd_normalize(axis)))
-            joint.simdOrientation = local
             rotation = rotation * local
+            var target = local
+            if left {
+                target = simd_slerp(target, Self.akimbo[k], Float(pose.hip))
+            } else {
+                target = simd_slerp(target, Self.greeting[k], Float(pose.wave))
+                if k > 0 { target = target * simd_quatf(angle: Float(pose.flutter) * (k == 2 ? 1 : 0.26), axis: Vector(0, 0, 1)) }
+                target = simd_slerp(target, Self.chin[k], Float(pose.ponder))
+                target = simd_slerp(target, Self.palm[k], Float(pose.offer))
+            }
+            joint.simdOrientation = target.normalized
         }
         for (index, finger) in fingers.enumerated() {
             for (k, joint) in finger.enumerated() {
-                let curl: Float = (k == 1 ? 0.52 : 0.28) + 0.035 * Float(3 - index)
-                let point: Float = index == 3 ? 0 : (k == 1 ? 1.23 : 0.88)
-                let flex = 0.034 * sin(time * .pi + Float(index) * 0.6 + Float(k) * 0.24)
-                let angle = flex * (1 - blend) - sign * (curl * (1 - blend) + point * blend)
-                joint.simdOrientation = simd_quatf(angle: angle, axis: Vector(0, 0, 1))
+                let a = pose.finger(index, joint: k, time: Double(time), left: left,
+                                    pointing: Double(blend), press: Double(press))
+                joint.eulerAngles = SCNVector3(Float(a.x), Float(a.y), Float(a.z))
             }
         }
     }
