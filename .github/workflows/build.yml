@@ -1,109 +1,111 @@
-name: CI
+name: iosgram iOS
 
 on:
-  push:
-    branches: [ master ]
-
   workflow_dispatch:
+    inputs:
+      target:
+        type: choice
+        description: Check sources, build for Simulator, or create an IPA for re-signing
+        options: [check, simulator, ipa]
+        default: check
+
+permissions:
+  contents: read
 
 jobs:
-  build:
-    runs-on: macos-13
-
+  ios:
+    runs-on: macos-latest
+    timeout-minutes: 330
     steps:
-      - uses: actions/checkout@v2
+      - uses: actions/checkout@v4
         with:
-          submodules: 'recursive'
-          fetch-depth: '0'
+          persist-credentials: false
 
-      - name: Set active Xcode path
-        run: |
-          XCODE_VERSION=$(cat versions.json | python3 -c 'import json,sys;obj=json.load(sys.stdin);print(obj["xcode"]);')
-          sudo xcode-select -s /Applications/Xcode_$XCODE_VERSION.app/Contents/Developer
-
-      - name: Create canonical source directory
-        run: |
-          set -x
-          sudo mkdir -p /Users/Shared
-          cp -R $GITHUB_WORKSPACE /Users/Shared/
-          mv /Users/Shared/$(basename $GITHUB_WORKSPACE) /Users/Shared/telegram-ios
-
-      - name: Build the App
-        run: |
-          set -x
-
-          # source code paths are included in the final binary, so we need to make them stable across builds
-          SOURCE_DIR=/Users/Shared/telegram-ios
-
-          # use canonical bazel root
-          BAZEL_USER_ROOT="/private/var/tmp/_bazel_containerhost"
-
-          cd $SOURCE_DIR
-
-          BUILD_NUMBER_OFFSET="$(cat build_number_offset)"
-
-          export APP_VERSION=$(cat versions.json | python3 -c 'import json,sys;obj=json.load(sys.stdin);print(obj["app"]);')
-          export COMMIT_COUNT=$(git rev-list --count HEAD)
-          export COMMIT_COUNT="$(($COMMIT_COUNT+$BUILD_NUMBER_OFFSET))"
-          export BUILD_NUMBER="$COMMIT_COUNT"
-          echo "BUILD_NUMBER=$(echo $BUILD_NUMBER)" >> $GITHUB_ENV
-          echo "APP_VERSION=$(echo $APP_VERSION)" >> $GITHUB_ENV
-
-          python3 build-system/Make/ImportCertificates.py --path build-system/fake-codesigning/certs
-          python3 -u build-system/Make/Make.py \
-            --bazelUserRoot="$BAZEL_USER_ROOT" \
-            build \
-            --configurationPath="build-system/appstore-configuration.json" \
-            --codesigningInformationPath=build-system/fake-codesigning \
-            --configuration=release_arm64 \
-            --buildNumber="$BUILD_NUMBER"
-
-          # collect ipa
-          OUTPUT_PATH="build/artifacts"
-          rm -rf "$OUTPUT_PATH"
-          mkdir -p "$OUTPUT_PATH"
-          for f in bazel-out/applebin_ios-ios_arm*-opt-ST-*/bin/Telegram/Telegram.ipa; do
-            cp "$f" $OUTPUT_PATH/
-          done
-
-          # collect dsym
-          mkdir -p build/DSYMs
-          for f in bazel-out/applebin_ios-ios_arm*-opt-ST-*/bin/Telegram/*.dSYM; do
-            cp -R "$f" build/DSYMs/
-          done
-          zip -r "./$OUTPUT_PATH/Telegram.DSYMs.zip" build/DSYMs 1>/dev/null
-
-      - name: Create Release
-        id: create_release
-        uses: actions/create-release@v1
+      - name: Select Xcode
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          tag_name: build-${{ env.BUILD_NUMBER }}
-          release_name: Telegram ${{ env.APP_VERSION }} (${{ env.BUILD_NUMBER }})
-          body: |
-            An unsigned build of Telegram for iOS ${{ env.APP_VERSION }} (${{ env.BUILD_NUMBER }})
-          draft: false
-          prerelease: false
+          TARGET: ${{ inputs.target }}
+        run: |
+          set -euo pipefail
+          version=$(python3 -c 'import json; print(json.load(open("versions.json"))["xcode"])')
+          if [[ -d "/Applications/Xcode_$version.app" ]]; then
+            sudo xcode-select -s "/Applications/Xcode_$version.app/Contents/Developer"
+          elif [[ "$TARGET" != check && "$(xcodebuild -version | head -1)" != "Xcode $version" ]]; then
+            echo "::error::This revision needs Xcode $version. Choose a macOS runner containing that version."
+            ls -d /Applications/Xcode*.app
+            exit 1
+          fi
+          xcodebuild -version
 
-      - name: Upload Release IPA
-        id: upload-release-ipa 
-        uses: actions/upload-release-asset@v1
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          upload_url: ${{ steps.create_release.outputs.upload_url }}
-          asset_path: /Users/Shared/telegram-ios/build/artifacts/Telegram.ipa
-          asset_name: Telegram.ipa
-          asset_content_type: application/zip
+      - name: Test preferences and AI logic and typecheck the assistant on iOS
+        run: bash tools/ayu/test.sh
 
-      - name: Upload Release DSYM
-        id: upload-release-dsym 
-        uses: actions/upload-release-asset@v1
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Capture the assistant with the iPhone Simulator
+        if: inputs.target == 'check'
+        run: bash tools/ayu/simulator.sh "$RUNNER_TEMP/assistant-screens"
+
+      - uses: actions/upload-artifact@v4
+        if: inputs.target == 'check'
         with:
-          upload_url: ${{ steps.create_release.outputs.upload_url }}
-          asset_path: /Users/Shared/telegram-ios/build/artifacts/Telegram.DSYMs.zip
-          asset_name: Telegram.DSYMs.zip
-          asset_content_type: application/zip
+          name: Assistant-screens
+          path: ${{ runner.temp }}/assistant-screens
+          if-no-files-found: error
+
+      - name: Configure device credentials
+        if: inputs.target == 'ipa'
+        env:
+          TG_API_ID: ${{ secrets.TG_API_ID }}
+          TG_API_HASH: ${{ secrets.TG_API_HASH }}
+          IPA_PASSWORD: ${{ secrets.IPA_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          python3 tools/ayu/configure.py "$RUNNER_TEMP/ayu.json"
+          command -v gpg >/dev/null || brew install gnupg
+
+      - name: Fetch pinned dependencies
+        if: inputs.target != 'check'
+        run: git submodule update --init --recursive --depth 1 --jobs 4
+
+      - name: Build Telegram iOS
+        if: inputs.target != 'check'
+        env:
+          TARGET: ${{ inputs.target }}
+        run: |
+          set -euo pipefail
+          if [[ "$TARGET" == "ipa" ]]; then
+            config="$RUNNER_TEMP/ayu.json"
+            mode=release_arm64
+            python3 build-system/Make/ImportCertificates.py --path build-system/fake-codesigning/certs
+          else
+            config=build-system/appstore-configuration.json
+            mode=debug_sim_arm64
+          fi
+          python3 -u build-system/Make/Make.py --cacheDir="$HOME/telegram-bazel-cache" build \
+            --configurationPath="$config" --codesigningInformationPath=build-system/fake-codesigning \
+            --configuration="$mode" --buildNumber="$GITHUB_RUN_NUMBER"
+
+      - name: Launch iosgram on a clean iPhone Simulator
+        if: inputs.target == 'simulator'
+        run: bash tools/ayu/simulator.sh "$RUNNER_TEMP/iosgram-screens" bazel-bin/Telegram/Telegram.ipa
+
+      - uses: actions/upload-artifact@v4
+        if: inputs.target == 'simulator'
+        with:
+          name: iosgram-launch
+          path: ${{ runner.temp }}/iosgram-screens
+          if-no-files-found: error
+
+      - name: Verify and encrypt the device archive
+        if: inputs.target == 'ipa'
+        env:
+          IPA_PASSWORD: ${{ secrets.IPA_PASSWORD }}
+        run: bash tools/ayu/package.sh bazel-bin/Telegram/Telegram.ipa "$RUNNER_TEMP/iosgram.ipa.gpg"
+
+      - name: Upload encrypted IPA for re-signing
+        if: inputs.target == 'ipa'
+        uses: actions/upload-artifact@v4
+        with:
+          name: iosgram-iOS
+          path: ${{ runner.temp }}/iosgram.ipa.gpg
+          retention-days: 3
+          if-no-files-found: error

@@ -2140,7 +2140,9 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
             }
         }
         
-        var displayMediaButton = true
+        // Preserve the draft trash button and custom actions on the same control.
+        let hideAttachment = AyuFlag.noAttach.enabled && self.customLeftAction == nil && interfaceState.interfaceState.mediaDraftState == nil && !isEditingMedia && !isRecording
+        var displayMediaButton = !hideAttachment
         if case let .customChatContents(customChatContents) = interfaceState.subject {
             switch customChatContents.kind {
             case .hashTagSearch:
@@ -2160,7 +2162,7 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
         }
         
         transition.updateAlpha(layer: self.attachmentButtonBackground.layer, alpha: attachmentButtonAlpha)
-        self.attachmentButton.isEnabled = isMediaEnabled && !isRecording
+        self.attachmentButton.isEnabled = !hideAttachment && isMediaEnabled && !isRecording
         self.attachmentButton.accessibilityTraits = (!isSlowmodeActive || isMediaEnabled) ? [.button] : [.button, .notEnabled]
         // With a recorded voice message under preview the button shows a trash can and deletes the recording.
         if self.customLeftAction == nil && interfaceState.interfaceState.mediaDraftState != nil {
@@ -2168,7 +2170,7 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
         } else {
             self.attachmentButton.accessibilityLabel = interfaceState.strings.VoiceOver_AttachMedia
         }
-        self.attachmentButtonDisabledNode.isHidden = !isSlowmodeActive || isMediaEnabled
+        self.attachmentButtonDisabledNode.isHidden = hideAttachment || !isSlowmodeActive || isMediaEnabled
         
         let canBypassRestrictions = canBypassRestrictions(chatPresentationInterfaceState: interfaceState)
         

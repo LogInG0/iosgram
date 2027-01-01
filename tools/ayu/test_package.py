@@ -1,0 +1,48 @@
+"""Offline smoke tests using disposable input. No Telegram account or Apple tools needed."""
+import json
+import os
+from pathlib import Path
+import plistlib
+import secrets
+import subprocess
+import tempfile
+import zipfile
+
+from configure import configuration
+
+
+def check():
+    password = secrets.token_urlsafe(24)
+    credentials = dict(TG_API_ID="123", TG_API_HASH=secrets.token_hex(16), IPA_PASSWORD=password)
+    for name in credentials:
+        try:
+            configuration({**credentials, name: ""})
+        except ValueError:
+            continue
+        raise AssertionError(name)
+    with tempfile.TemporaryDirectory() as work:
+        env = dict(os.environ, **credentials, GNUPGHOME=work)
+        config = Path(work) / "config.json"
+        subprocess.run(["python3", "tools/ayu/configure.py", config], env=env, check=True)
+        assert not config.stat().st_mode & 0o077
+        assert password not in config.read_text()
+        assert json.loads(config.read_text())["app_specific_url_scheme"] == "iosgram"
+        archive = Path(work) / "fixture.zip"
+        encrypted = Path(work) / "fixture.gpg"
+        for name in ("Other", "iosgram"):
+            with zipfile.ZipFile(archive, "w") as file:
+                file.writestr("Payload/Telegram.app/Info.plist", plistlib.dumps(
+                    dict(CFBundleDisplayName=name, CFBundleExecutable="Fixture")))
+                file.writestr("Payload/Telegram.app/Fixture", b"test fixture, not an executable")
+            result = subprocess.run(["bash", "tools/ayu/package.sh", archive, encrypted],
+                                    env=env, capture_output=True)
+            assert (result.returncode == 0) == (name == "iosgram"), result.stderr
+        decrypted = subprocess.run(["gpg", "--batch", "--pinentry-mode", "loopback", "--passphrase-fd",
+                                    "0", "--decrypt", encrypted], env=env, input=password.encode() + b"\n",
+                                   check=True, capture_output=True)
+        assert decrypted.stdout == archive.read_bytes()
+    print("PASS: credential checks, app name, GPG round trip with disposable ZIP")
+
+
+if __name__ == "__main__":
+    check()

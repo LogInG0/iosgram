@@ -169,8 +169,25 @@ func chatHistoryEntriesForView(
     }
     
     var count = 0
+    let ayuRules = AyuFlag.filters(UserDefaults.standard.string(forKey: AyuFlag.filtersKey) ?? "")
+    let filterZalgo = AyuFlag.filterZalgo.enabled
+    let journal = context.account.ayuJournal
+    let recordHistory = AyuFlag.saveHistory.enabled
     loop: for entry in view.entries {
         var message = entry.message.withAppliedEphemeralReplacementMessage()
+        if message.id.namespace == Namespaces.Message.Cloud {
+            let key = AyuJournal.Key(message.id)
+            let eligible = recordHistory && !associatedData.isCopyProtectionEnabled &&
+                !entry.message.isEphemeral && message.ayuAllowsTextTools
+            if recordHistory && !eligible { journal.forget(key) }
+            if journal.isHidden(key) { continue loop }
+            if message.flags.contains(.Incoming), AyuFlag.matches(message.text, rules: ayuRules, zalgo: filterZalgo) {
+                continue loop
+            }
+            if eligible, !message.text.isEmpty {
+                journal.observe(key, text: message.text)
+            }
+        }
         var isRead = entry.isRead
         
         var pinToTop = false

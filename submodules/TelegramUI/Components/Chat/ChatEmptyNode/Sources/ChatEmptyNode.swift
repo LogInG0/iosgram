@@ -199,7 +199,9 @@ public final class ChatEmptyNodeGreetingChatContent: ASDisplayNode, ChatEmptyNod
             self.stickerNode.updateLayout(item: item, size: stickerSize, isVisible: true, synchronousLoads: true)
         } else if !self.didSetupSticker || previousCustomStickerFile != customStickerFile {
             let sticker: Signal<TelegramMediaFile?, NoError>
-            if let customStickerFile {
+            if AyuFlag.hideGreeting.enabled {
+                sticker = .single(nil)
+            } else if let customStickerFile {
                 sticker = .single(customStickerFile)
             } else {
                 sticker = chatEmptyNodeGreetingSticker(preloaded: interfaceState.greetingData?.sticker, random: self.context.engine.stickers.randomGreetingSticker()
@@ -267,7 +269,9 @@ public final class ChatEmptyNodeGreetingChatContent: ASDisplayNode, ChatEmptyNod
         
         let insets = UIEdgeInsets(top: inset, left: inset, bottom: inset, right: inset)
         let titleSpacing: CGFloat = 5.0
-        let stickerSpacing: CGFloat = 5.0
+        let stickerSpacing: CGFloat = AyuFlag.hideGreeting.enabled ? 0.0 : 5.0
+        self.stickerNode.isHidden = AyuFlag.hideGreeting.enabled
+        if self.stickerNode.isHidden { stickerSize = .zero }
         
         var contentWidth: CGFloat = 220.0
         var contentHeight: CGFloat = 0.0

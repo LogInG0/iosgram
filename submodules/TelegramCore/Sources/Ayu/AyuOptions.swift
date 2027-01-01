@@ -1,0 +1,143 @@
+import Foundation
+
+/// Device preferences. Nothing is synced to the server or enabled on first launch.
+public enum AyuFlag: String, CaseIterable {
+    case ghost, noReads, noStoriesRead, noOnline, noTyping, noUpload, silent
+    case hideStories, hideBadges, streamer, seconds, noFastShare, noReactions
+    case confirmSticker, confirmGif, confirmVoice, confirmVideo
+    case hideAssistant
+    case noAttach, noCommands, noEmoji, noTimer, noGift, noScheduled, noStatus, squareAvatars
+    case saveHistory, filterZalgo, hideGreeting, noTails, peerId, mono
+
+    public var key: String { "ayu.v1." + rawValue }
+    public var enabled: Bool { UserDefaults.standard.bool(forKey: key) }
+    public var suppressed: Bool { enabled || AyuFlag.ghost.enabled }
+    public static let filtersKey = "ayu.v1.filters"
+    public static let radiusKey = "ayu.v1.radius"
+    public static let changed = Notification.Name("ayu.settings.changed")
+
+    public static func filters(_ input: String) -> [String] {
+        input.split(whereSeparator: { $0.isNewline }).prefix(64).compactMap {
+            let rule = $0.trimmingCharacters(in: .whitespaces)
+            return rule.isEmpty ? nil : String(rule.prefix(120))
+        }
+    }
+
+    /// Avoid hiding ordinary accents or emoji sequences.
+    public static func matches(_ text: String, rules: [String], zalgo: Bool) -> Bool {
+        if zalgo {
+            var marks = 0
+            for scalar in text.unicodeScalars {
+                marks = scalar.properties.generalCategory == .nonspacingMark ? marks + 1 : 0
+                if marks >= 6 { return true }
+            }
+        }
+        return rules.contains { text.localizedCaseInsensitiveContains($0) }
+    }
+}
+
+/// Ephemeral, per-login journal of eligible cloud text observed in the chat history view.
+/// The last version is retained to detect edits. Only confirmed deletions are labelled as such.
+public final class AyuJournal {
+    public struct Key: Hashable {
+        public let peer: Int64
+        public let id: Int32
+        public let global: Bool
+        public init(peer: Int64, id: Int32, global: Bool) {
+            self.peer = peer
+            self.id = id
+            self.global = global
+        }
+    }
+
+    public struct Record {
+        public let key: Key
+        public fileprivate(set) var versions: [String]
+        public fileprivate(set) var deleted: Bool
+        public fileprivate(set) var date: Date
+    }
+
+    private let lock = NSLock()
+    private var records: [Key: Record] = [:]
+    private var hidden = Set<Key>()
+    private let capacity = 300
+
+    private var settingsObserver: NSObjectProtocol?
+
+    public init() {
+        settingsObserver = NotificationCenter.default.addObserver(forName: AyuFlag.changed, object: nil, queue: nil) { [weak self] _ in
+            if !AyuFlag.saveHistory.enabled { self?.clear() }
+        }
+    }
+
+    deinit {
+        if let settingsObserver { NotificationCenter.default.removeObserver(settingsObserver) }
+    }
+
+    public func observe(_ key: Key, text: String) {
+        lock.lock()
+        defer { lock.unlock() }
+        guard AyuFlag.saveHistory.enabled, !text.isEmpty else { return }
+        guard text.utf8.count <= 16384 else {
+            records.removeValue(forKey: key)
+            return
+        }
+        let value = String(text.prefix(4096))
+        if var previous = records[key] {
+            guard !previous.deleted, previous.versions.last != value else { return }
+            previous.versions = Array(previous.versions.suffix(4)) + [value]
+            previous.date = Date()
+            records[key] = previous
+        } else {
+            if records.count >= capacity, let oldest = records.min(by: { $0.value.date < $1.value.date }) {
+                records.removeValue(forKey: oldest.key)
+            }
+            records[key] = Record(key: key, versions: [value], deleted: false, date: Date())
+        }
+    }
+
+    public func forget(_ key: Key) {
+        lock.lock()
+        records.removeValue(forKey: key)
+        lock.unlock()
+    }
+
+    public func delete(global: Set<Int32>, local: Set<Key>) {
+        lock.lock()
+        defer { lock.unlock() }
+        for key in Array(records.keys) where local.contains(key) || (key.global && global.contains(key.id)) {
+            records[key]?.deleted = true
+            records[key]?.date = Date()
+        }
+    }
+
+    public func history() -> [Record] {
+        lock.lock()
+        defer { lock.unlock() }
+        return records.values.filter { $0.deleted || $0.versions.count > 1 }.sorted { $0.date > $1.date }
+    }
+
+    public func clear() {
+        lock.lock()
+        records.removeAll()
+        lock.unlock()
+    }
+
+    public func hide(_ key: Key) {
+        lock.lock()
+        hidden.insert(key)
+        lock.unlock()
+    }
+
+    public func isHidden(_ key: Key) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return hidden.contains(key)
+    }
+
+    public func revealAll() {
+        lock.lock()
+        hidden.removeAll()
+        lock.unlock()
+    }
+}

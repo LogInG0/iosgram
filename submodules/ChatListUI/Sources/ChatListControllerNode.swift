@@ -2749,6 +2749,7 @@ final class ChatListControllerNode: ASDisplayNode, ASGestureRecognizerDelegate {
 }
 
 public func shouldDisplayStoriesInChatListHeader(storySubscriptions: EngineStorySubscriptions, isHidden: Bool) -> Bool {
+    if AyuFlag.hideStories.enabled { return false }
     if !storySubscriptions.items.isEmpty {
         return true
     }

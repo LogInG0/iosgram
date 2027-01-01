@@ -1,3 +1,4 @@
+import AyuKit
 import Foundation
 import UIKit
 import Display
@@ -275,6 +276,9 @@ func settingsItems(data: PeerInfoScreenData?, context: AccountContext, presentat
     }))
     items[.advanced]!.append(PeerInfoScreenDisclosureItem(id: 2, text: presentationData.strings.Settings_ChatSettings, icon: PresentationResourcesSettings.dataAndStorage, action: {
         interaction.openSettings(.dataAndStorage)
+    }))
+    items[.advanced]!.append(PeerInfoScreenDisclosureItem(id: "ayu", text: "Femme Soule • ИИ и Ayu", icon: PresentationResourcesSettings.stars, action: {
+        context.sharedContext.applicationBindings.presentNativeController(AyuPanel.make(journal: context.account.ayuJournal))
     }))
     items[.advanced]!.append(PeerInfoScreenDisclosureItem(id: 3, text: presentationData.strings.Settings_Appearance, icon: PresentationResourcesSettings.appearance, action: {
         interaction.openSettings(.appearance)

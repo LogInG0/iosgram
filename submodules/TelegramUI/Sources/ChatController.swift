@@ -1,3 +1,4 @@
+import AyuKit
 import Foundation
 import UIKit
 import Postbox
@@ -463,6 +464,65 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
     
     var searchDisposable: MetaDisposable?
     
+    private var assistantButton: AyuAssistantButton?
+    private var assistantSettings: Disposable?
+
+    private func updateAssistantButton(_ layout: ContainerViewLayout) {
+        guard self.didAppear, case .standard(.default) = self.presentationInterfaceState.mode,
+              !self.isPreviewingMode, !AyuFlag.hideAssistant.enabled, !AyuFlag.streamer.enabled,
+              self.presentationInterfaceState.subject == nil, case let .peer(peerId) = self.chatLocation,
+              peerId.namespace != Namespaces.Peer.SecretChat else {
+            self.assistantButton?.removeFromSuperview()
+            self.assistantButton = nil
+            return
+        }
+        let button: AyuAssistantButton
+        if let current = self.assistantButton {
+            button = current
+        } else {
+            button = AyuAssistantButton(frame: CGRect(x: 0, y: 0, width: 60, height: 60))
+            button.addTarget(self, action: #selector(self.openAyuAssistant), for: .touchUpInside)
+            self.view.addSubview(button)
+            self.assistantButton = button
+        }
+        let safe = layout.safeInsets
+        button.position(size: layout.size, top: self.navigationLayout(layout: layout).navigationFrame.maxY, bottom: max(layout.inputHeight ?? 0, safe.bottom) + 70, side: max(safe.left, safe.right))
+    }
+
+    @objc private func openAyuAssistant() {
+        self.presentAyuAssistant(source: nil)
+    }
+
+    func presentAyuAssistant(source: AyuSource?) {
+        self.view.endEditing(true)
+        var appendDraft: ((String) -> Void)?
+        if canSendMessagesToChat(self.presentationInterfaceState), self.presentationInterfaceState.interfaceState.editMessage == nil {
+            appendDraft = { [weak self] text in
+                guard let self, self.presentationInterfaceState.interfaceState.editMessage == nil else { return }
+                self.interfaceInteraction?.updateTextInputStateAndMode { current, mode in
+                    let end = NSRange(location: current.content.length, length: 0)
+                    return (current.replacingFlatRange(end, with: current.isEmpty ? text : "\n" + text), mode)
+                }
+            }
+        }
+        let controller = AyuPanel.make(journal: self.context.account.ayuJournal, source: source, appendDraft: appendDraft)
+        self.context.sharedContext.applicationBindings.presentNativeController(controller)
+    }
+
+    private var ayuConfirmingMedia = false
+
+    private func ayuConfirm(_ title: String, send: @escaping () -> Void) {
+        let alert = UIAlertController(title: title, message: nil, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "Отмена", style: .cancel))
+        alert.addAction(UIAlertAction(title: "Отправить", style: .default) { [weak self] _ in
+            guard let self, self.viewIfLoaded?.window != nil else { return }
+            self.ayuConfirmingMedia = true
+            defer { self.ayuConfirmingMedia = false }
+            send()
+        })
+        self.context.sharedContext.applicationBindings.presentNativeController(alert)
+    }
+
     public let canReadHistory = ValuePromise<Bool>(true, ignoreRepeated: true)
     public let hasBrowserOrAppInFront = Promise<Bool>(false)
     
@@ -2587,6 +2647,12 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
                 strongSelf.sendMessages([.message(text: text, attributes: attributes, inlineStickers: [:], mediaReference: nil, threadId: strongSelf.chatLocation.threadId, replyToMessageId: replyMessageSubject, replyToStoryId: nil, localGroupingKey: nil, correlationId: nil, bubbleUpEmojiOrStickersets: [])])
             }
         }, sendSticker: { [weak self] fileReference, silentPosting, schedule, query, clearInput, sourceView, sourceRect, sourceLayer, bubbleUpEmojiOrStickersets in
+            if let self, AyuFlag.confirmSticker.enabled, !self.ayuConfirmingMedia, !schedule {
+                self.ayuConfirm("Отправить стикер?") { [weak self] in
+                    _ = self?.controllerInteraction?.sendSticker(fileReference, silentPosting, schedule, query, clearInput, sourceView, sourceRect, sourceLayer, bubbleUpEmojiOrStickersets)
+                }
+                return false
+            }
             guard let strongSelf = self else {
                 return false
             }
@@ -2865,6 +2931,12 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
                 }
             }
         }, sendGif: { [weak self] fileReference, sourceView, sourceRect, silentPosting, schedule in
+            if let self, AyuFlag.confirmGif.enabled, !self.ayuConfirmingMedia, !schedule {
+                self.ayuConfirm("Отправить GIF?") { [weak self] in
+                    _ = self?.controllerInteraction?.sendGif(fileReference, sourceView, sourceRect, silentPosting, schedule)
+                }
+                return false
+            }
             if let strongSelf = self {
                 if let _ = strongSelf.presentationInterfaceState.slowmodeState, strongSelf.presentationInterfaceState.subject != .scheduledMessages {
                     strongSelf.interfaceInteraction?.displaySlowmodeTooltip(sourceView, sourceRect)
@@ -6889,9 +6961,10 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
             context.sharedContext.applicationBindings.applicationInForeground,
             self.canReadHistory.get(),
             self.hasBrowserOrAppInFront.get(),
-            context.sharedContext.applicationBindings.chatReadsHeld
-        ) |> map { inForeground, globallyEnabled, hasBrowserOrWebAppInFront, chatReadsHeld in
-            return inForeground && globallyEnabled && !hasBrowserOrWebAppInFront && !chatReadsHeld
+            context.sharedContext.applicationBindings.chatReadsHeld,
+            AyuFlag.changes
+        ) |> map { inForeground, globallyEnabled, hasBrowserOrWebAppInFront, chatReadsHeld, _ in
+            return !AyuFlag.noReads.suppressed && inForeground && globallyEnabled && !hasBrowserOrWebAppInFront && !chatReadsHeld
         } |> deliverOnMainQueue).startStrict(next: { [weak self] value in
             if let strongSelf = self, strongSelf.canReadHistoryValue != value {
                 strongSelf.canReadHistoryValue = value
@@ -7024,6 +7097,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
         self.searchDisposable?.dispose()
         self.applicationInForegroundDisposable?.dispose()
         self.applicationInFocusDisposable?.dispose()
+        self.assistantSettings?.dispose()
         self.canReadHistoryDisposable?.dispose()
         self.networkStateDisposable?.dispose()
         self.shareStatusDisposable?.dispose()
@@ -7767,6 +7841,10 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
         self.context.account.viewTracker.updateMessageCounterContextShown(context: self.messageCounterContext, isShown: true)
         
         self.didAppear = true
+        self.assistantSettings?.dispose()
+        self.assistantSettings = (AyuFlag.changes |> deliverOnMainQueue).startStrict(next: { [weak self] _ in
+            if let self, let layout = self.validLayout { self.updateAssistantButton(layout) }
+        })
         
         if self.companionEventsDisposable == nil {
             self.startCompanionEvents()
@@ -8220,6 +8298,10 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
     
     override public func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
+        self.assistantSettings?.dispose()
+        self.assistantSettings = nil
+        self.assistantButton?.removeFromSuperview()
+        self.assistantButton = nil
         self.forwardSideListAppearance(.willDisappear, animated: animated)
 
         self.walletTransferAnimationsVisible = false
@@ -8439,6 +8521,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
         let chatLayout = self.sideListDockedChatLayout(layout)
         self.sideListAppliedChatLayout = chatLayout
         self.chatContainerLayoutUpdated(chatLayout, transition: transition)
+        if self.assistantSettings != nil { self.updateAssistantButton(chatLayout) }
     }
 
     private func chatContainerLayoutUpdated(_ layout: ContainerViewLayout, transition: ContainedViewLayoutTransition) {
@@ -9072,6 +9155,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
     }
         
     func transformEnqueueMessages(_ messages: [EnqueueMessage], silentPosting: Bool, scheduleTime: Int32? = nil, repeatPeriod: Int32? = nil, postpone: Bool = false) -> [EnqueueMessage] {
+        let silentPosting = silentPosting || AyuFlag.silent.enabled
         var defaultThreadId: Int64?
         var defaultSubChatThreadId: Int64?
         var defaultReplyMessageSubject: EngineMessageReplySubject?

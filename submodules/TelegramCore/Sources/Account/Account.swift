@@ -1241,6 +1241,7 @@ public enum NetworkSpeedLimitedEvent {
 }
 
 public class Account {
+    public let ayuJournal = AyuJournal()
     static let sharedQueue = Queue(name: "Account-Shared")
     
     public let id: AccountRecordId
@@ -1558,6 +1559,7 @@ public class Account {
         
         let pendingMessageManager = self.pendingMessageManager
         Logger.shared.log("Account", "Begin watching unsent message ids")
+        self.managedOperationsDisposable.add(self.ayuJournal.trackDeletions(self.stateManager))
         self.managedOperationsDisposable.add(postbox.unsentMessageIdsView().start(next: { [weak pendingMessageManager] view in
             pendingMessageManager?.updatePendingMessageIds(view.ids)
         }))

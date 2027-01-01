@@ -82,6 +82,7 @@ swift_library(
         "//conditions:default": [],
     }),
     deps = [
+        "//submodules/AyuKit",
         "//submodules/CrashReporting:CrashReporting",
         "//third-party/recaptcha:RecaptchaEnterprise",
         "//submodules/SSignalKit/SwiftSignalKit:SwiftSignalKit",

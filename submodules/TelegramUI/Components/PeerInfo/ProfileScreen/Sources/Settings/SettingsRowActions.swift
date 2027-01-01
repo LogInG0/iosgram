@@ -1,3 +1,4 @@
+import AyuKit
 import Foundation
 import UIKit
 import Display
@@ -17,6 +18,8 @@ import UndoUI
 extension SettingsScreen {
     func performRowAction(_ action: SettingsRowAction) {
         switch action {
+        case .ayu:
+            self.context.sharedContext.applicationBindings.presentNativeController(AyuPanel.make(journal: self.context.account.ayuJournal))
         case let .open(destination):
             self.openSettings(destination)
         case let .switchAccount(id):

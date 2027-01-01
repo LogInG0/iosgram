@@ -1727,6 +1727,7 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
     
     override public var accessibilityLabel: String? {
         get {
+            if AyuFlag.streamer.enabled { return "Скрыто" }
             guard let item = self.item else {
                 return nil
             }
@@ -1776,6 +1777,7 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
     
     override public var accessibilityValue: String? {
         get {
+            if AyuFlag.streamer.enabled { return "Скрыто" }
             guard let item = self.item else {
                 return nil
             }
@@ -2309,7 +2311,7 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
             let avatarClipStyle: AvatarNodeClipStyle
             if peerIsMonoforum {
                 avatarClipStyle = .bubble
-            } else if isForumAvatar {
+            } else if isForumAvatar || AyuFlag.squareAvatars.enabled {
                 avatarClipStyle = .roundedRect
             } else {
                 avatarClipStyle = .round
@@ -3430,7 +3432,7 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                             }
                         }
                 
-                        var displayMediaPreviews = true
+                        var displayMediaPreviews = !AyuFlag.streamer.enabled
                         if message._asMessage().containsSecretMedia {
                             displayMediaPreviews = false
                         } else if let _ = message.peers[message.id.peerId] as? TelegramSecretChat {
@@ -3713,6 +3715,12 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
             
             attributedText = renderInstantPagePreviewIcons(attributedText, font: textFont, textColor: theme.messageTextColor)
             textAttributedString = attributedText
+            if AyuFlag.streamer.enabled, case .peer = item.content {
+                titleAttributedString = NSAttributedString(string: "••••••", font: titleFont, textColor: theme.titleColor)
+                authorAttributedString = nil
+                textAttributedString = NSAttributedString(string: "••••••••••••", font: textFont, textColor: theme.messageTextColor)
+                accessibilityDraftText = nil
+            }
             
             let dateText: String
             var topIndex: EngineMessage.Index?
@@ -3871,6 +3879,13 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                 }
             }
             
+            if AyuFlag.hideBadges.enabled || AyuFlag.streamer.enabled {
+                badgeContent = .none
+                currentBadgeBackgroundImage = nil
+                currentAvatarBadgeBackgroundImage = nil
+                currentMentionBadgeImage = nil
+                mentionBadgeContent = .none
+            }
             let isMuted = isRemovedFromTotalUnreadCount
             if isMuted {
                 currentMutedIconImage = PresentationResourcesChatList.mutedIcon(item.presentationData.theme)
@@ -3948,12 +3963,12 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                                 currentCredibilityIconContent = .text(color: item.presentationData.theme.chat.message.incoming.scamColor, string: item.presentationData.strings.Message_ScamAccount.uppercased())
                             } else if peer.isFake {
                                 currentCredibilityIconContent = .text(color: item.presentationData.theme.chat.message.incoming.scamColor, string: item.presentationData.strings.Message_FakeAccount.uppercased())
-                            } else if let emojiStatus = peer.emojiStatus {
+                            } else if !AyuFlag.noStatus.enabled, !AyuFlag.streamer.enabled, let emojiStatus = peer.emojiStatus {
                                 currentStatusIconContent = .animation(content: .customEmoji(fileId: emojiStatus.fileId), size: CGSize(width: 32.0, height: 32.0), placeholderColor: item.presentationData.theme.list.mediaPlaceholderColor, themeColor: item.presentationData.theme.list.itemAccentColor, loopMode: .count(2))
                                 if let color = emojiStatus.color {
                                     currentStatusIconParticleColor = UIColor(rgb: UInt32(bitPattern: color))
                                 }
-                            } else if peer.isPremium && !premiumConfiguration.isPremiumDisabled {
+                            } else if !AyuFlag.noStatus.enabled && !AyuFlag.streamer.enabled && peer.isPremium && !premiumConfiguration.isPremiumDisabled {
                                 currentCredibilityIconContent = .premium(color: item.presentationData.theme.list.itemAccentColor)
                             }
                             
@@ -3981,12 +3996,12 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                         currentCredibilityIconContent = .text(color: item.presentationData.theme.chat.message.incoming.scamColor, string: item.presentationData.strings.Message_ScamAccount.uppercased())
                     } else if peer.isFake {
                         currentCredibilityIconContent = .text(color: item.presentationData.theme.chat.message.incoming.scamColor, string: item.presentationData.strings.Message_FakeAccount.uppercased())
-                    } else if let emojiStatus = peer.emojiStatus {
+                    } else if !AyuFlag.noStatus.enabled, !AyuFlag.streamer.enabled, let emojiStatus = peer.emojiStatus {
                         currentStatusIconContent = .animation(content: .customEmoji(fileId: emojiStatus.fileId), size: CGSize(width: 32.0, height: 32.0), placeholderColor: item.presentationData.theme.list.mediaPlaceholderColor, themeColor: item.presentationData.theme.list.itemAccentColor, loopMode: .count(2))
                         if let color = emojiStatus.color {
                             currentStatusIconParticleColor = UIColor(rgb: UInt32(bitPattern: color))
                         }
-                    } else if peer.isPremium && !premiumConfiguration.isPremiumDisabled {
+                    } else if !AyuFlag.noStatus.enabled && !AyuFlag.streamer.enabled && peer.isPremium && !premiumConfiguration.isPremiumDisabled {
                         currentCredibilityIconContent = .premium(color: item.presentationData.theme.list.itemAccentColor)
                     }
                     
@@ -4279,7 +4294,7 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
             } else if case let .forum(peerId) = item.chatListLocation {
                 chatPeerId = peerId
             }
-            if let inputActivities = inputActivities, !inputActivities.isEmpty, let chatPeerId {
+            if !AyuFlag.streamer.enabled, let inputActivities = inputActivities, !inputActivities.isEmpty, let chatPeerId {
                 let (size, apply) = inputActivitiesLayout(CGSize(width: rawContentWidth - badgeSize, height: 40.0), item.presentationData, item.presentationData.theme.chatList.messageTextColor, chatPeerId, inputActivities)
                 inputActivitiesSize = size
                 inputActivitiesApply = apply

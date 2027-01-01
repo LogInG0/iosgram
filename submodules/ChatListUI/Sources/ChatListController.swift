@@ -2055,7 +2055,7 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController,
                 }
             })
             
-            if self.previewing {
+            if self.previewing || AyuFlag.hideStories.enabled {
                 self.storiesReady.set(.single(true))
             } else {
                 self.storySubscriptionsDisposable = (self.context.engine.messages.storySubscriptions(isHidden: self.location == .chatList(groupId: .archive))

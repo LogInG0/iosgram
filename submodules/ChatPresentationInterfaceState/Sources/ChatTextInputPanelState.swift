@@ -1,4 +1,5 @@
 import Foundation
+import TelegramCore
 import AccountContext
 import SwiftSignalKit
 
@@ -68,7 +69,16 @@ public struct ChatTextInputPanelState: Equatable {
     public let mediaRecordingState: ChatTextInputPanelMediaRecordingState?
     
     public init(accessoryItems: [ChatTextInputAccessoryItem], contextPlaceholder: NSAttributedString?, mediaRecordingState: ChatTextInputPanelMediaRecordingState?) {
-        self.accessoryItems = accessoryItems
+        self.accessoryItems = accessoryItems.filter { item in
+            switch item {
+            case .input(_, .emoji), .input(_, .stickers): return !AyuFlag.noEmoji.enabled
+            case .commands: return !AyuFlag.noCommands.enabled
+            case .gift: return !AyuFlag.noGift.enabled
+            case .messageAutoremoveTimeout: return !AyuFlag.noTimer.enabled
+            case .scheduledMessages: return !AyuFlag.noScheduled.enabled
+            default: return true
+            }
+        }
         self.contextPlaceholder = contextPlaceholder
         self.mediaRecordingState = mediaRecordingState
     }

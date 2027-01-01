@@ -1,0 +1,104 @@
+import Foundation
+
+func expect(_ error: AssistantError, _ operation: () throws -> Void) {
+    do {
+        try operation()
+        fatalError("Expected failure")
+    } catch let actual as AssistantError {
+        precondition(actual == error)
+    } catch {
+        fatalError("Unexpected error")
+    }
+}
+
+let defaults = UserDefaults.standard
+let journal = AyuJournal()
+let other = AyuJournal()
+let a = AyuJournal.Key(peer: 200, id: 8, global: true)
+let b = AyuJournal.Key(peer: 201, id: 8, global: false)
+defaults.set(false, forKey: AyuFlag.saveHistory.key)
+journal.observe(a, text: "ignored")
+defaults.set(true, forKey: AyuFlag.saveHistory.key)
+journal.observe(a, text: "first")
+journal.observe(a, text: "first")
+journal.observe(b, text: "channel")
+precondition(journal.history().isEmpty)
+journal.observe(a, text: "second")
+precondition(journal.history().first?.versions == ["first", "second"])
+journal.delete(global: [8], local: [])
+precondition(journal.history().count == 1 && journal.history()[0].deleted)
+journal.delete(global: [], local: [b])
+precondition(journal.history().count == 2 && other.history().isEmpty)
+journal.forget(b)
+precondition(journal.history().count == 1)
+let excessiveMarks = "A" + String(repeating: "\u{301}", count: 10000)
+journal.observe(a, text: excessiveMarks)
+precondition(journal.history().isEmpty)
+journal.hide(b)
+precondition(journal.isHidden(b) && !other.isHidden(b))
+journal.revealAll()
+precondition(!journal.isHidden(b))
+for id in 1...310 {
+    let key = AyuJournal.Key(peer: 300, id: Int32(id), global: false)
+    for version in 1...6 { journal.observe(key, text: String(version)) }
+}
+precondition(journal.history().count == 300)
+precondition(journal.history()[0].versions == ["2", "3", "4", "5", "6"])
+defaults.set(false, forKey: AyuFlag.saveHistory.key)
+NotificationCenter.default.post(name: AyuFlag.changed, object: nil)
+precondition(journal.history().isEmpty)
+defaults.set(true, forKey: AyuFlag.ghost.key)
+precondition(AyuFlag.noReads.suppressed && AyuFlag.noTyping.suppressed && AyuFlag.noStoriesRead.suppressed)
+defaults.removeObject(forKey: AyuFlag.ghost.key)
+defaults.removeObject(forKey: AyuFlag.saveHistory.key)
+let filters = AyuFlag.filters("  Акция \n\ncoffee ")
+precondition(AyuFlag.matches("АКЦИЯ!", rules: filters, zalgo: false))
+precondition(!AyuFlag.matches("café 🖤", rules: filters, zalgo: true))
+precondition(AyuFlag.matches("A" + String(repeating: "\u{301}", count: 6), rules: [], zalgo: true))
+precondition(AyuFlag.filters(String(repeating: "rule\n", count: 90)).count == 64)
+
+let turns = try AssistantClient.context(history: (0..<10).map {
+    AssistantTurn(role: $0 % 2 == 0 ? "user" : "assistant", content: String($0))
+}, prompt: "Привет")
+precondition(turns.count == 8 && turns.first?.role == "system" && turns[1].content == "4")
+let request = try AssistantClient.request(key: "unit-test", messages: turns)
+precondition(request.url?.host == "api.openai.com" && request.httpMethod == "POST")
+let payload = try JSONSerialization.jsonObject(with: request.httpBody!) as! [String: Any]
+precondition(payload["store"] as? Bool == false && payload.count == 4)
+precondition(request.value(forHTTPHeaderField: "Authorization") == "Bearer unit-test")
+let body = Data(#"{"choices":[{"message":{"role":"assistant","content":"Привет!"}}]}"#.utf8)
+let answer = try AssistantClient.decode(status: 200, data: body)
+precondition(answer == "Привет!")
+expect(.credentials) { _ = try AssistantClient.request(key: "", messages: turns) }
+expect(.limit) { _ = try AssistantClient.decode(status: 429, data: body) }
+expect(.credentials) { _ = try AssistantClient.decode(status: 401, data: body) }
+expect(.empty) { _ = try AssistantClient.decode(status: 200, data: Data(#"{"choices":[]}"#.utf8)) }
+expect(.longInput) { _ = try AssistantClient.context(history: [], prompt: String(repeating: "a", count: 4001)) }
+expect(.longInput) { _ = try AssistantClient.context(history: [], prompt: excessiveMarks) }
+let largeHistory = [AssistantTurn(role: "user", content: excessiveMarks), AssistantTurn(role: "assistant", content: "Ok")]
+let trimmed = try AssistantClient.context(history: largeHistory, prompt: String(repeating: "я", count: 2000))
+precondition(trimmed.count == 2 && trimmed.last?.role == "user")
+print("PASS: privacy, journal, filters, AI payload, limits, response parsing")
+
+for fps in [24, 30, 60, 120] {
+    var rig = RigMotion()
+    var blink = 0.0
+    var voice = 0.0
+    var turn = 0.0
+    var hair = 0.0
+    for frame in 0..<(fps * 9) {
+        let t = Double(frame) / Double(fps)
+        let speaking = t >= 3 && t < 6
+        rig.update(time: t, dt: 1 / Double(fps), lookX: t < 2 ? 1 : 0, lookY: t < 2 ? -0.5 : 0,
+                   tapAge: t, wordAge: t.truncatingRemainder(dividingBy: 0.35), thinking: t < 3, speaking: speaking)
+        precondition((0...1).contains(rig.jaw) && (0...1).contains(rig.blink) && (0...1).contains(rig.smile))
+        precondition(abs(rig.headX) <= 0.2 && abs(rig.headY) <= 0.23 && abs(rig.hair) < 0.4)
+        blink = max(blink, rig.blink)
+        voice = max(voice, rig.jaw)
+        turn = max(turn, rig.headY)
+        hair = max(hair, abs(rig.hair))
+    }
+    precondition(blink > 0.85 && voice > 0.55 && turn > 0.2 && hair > 0.06)
+    precondition(rig.jaw < 0.001)
+}
+print("PASS: skeleton motion and face weights at 24/30/60/120 fps")

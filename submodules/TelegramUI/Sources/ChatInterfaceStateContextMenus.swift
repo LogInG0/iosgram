@@ -1,3 +1,4 @@
+import AyuKit
 import Foundation
 import UIKit
 import TelegramCore
@@ -1368,6 +1369,19 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
         }
         
         let isCopyProtected = chatPresentationInterfaceState.copyProtectionEnabled || message.isCopyProtected()
+        if messages.count == 1, !isCopyProtected, !isExpired, !isPoll, message.ayuAllowsTextTools {
+            actions.append(.action(ContextMenuActionItem(text: "Femme Soule • ИИ и сообщение", icon: { theme in
+                return UIImage(systemName: "sparkles")?.withTintColor(theme.actionSheet.primaryTextColor, renderingMode: .alwaysOriginal)
+            }, action: { _, finish in
+                finish(.dismissWithoutContent)
+                let source = AyuSource(key: AyuJournal.Key(message.id), text: message.text, timestamp: message.timestamp)
+                if let chat = interfaceInteraction.chatController() as? ChatControllerImpl {
+                    chat.presentAyuAssistant(source: source)
+                } else {
+                    context.sharedContext.applicationBindings.presentNativeController(AyuPanel.make(journal: context.account.ayuJournal, source: source))
+                }
+            })))
+        }
         if !messageText.isEmpty || richMessageMarkdown != nil || (resourceAvailable && isImage) || diceEmoji != nil {
             if !isExpired {
                 if !isPoll {

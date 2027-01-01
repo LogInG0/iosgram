@@ -17,6 +17,7 @@ import DeviceAccess
 
 /// What a Settings row's tap does (today's `PeerInfoInteraction` calls from `PeerInfoSettingsItems.swift`).
 enum SettingsRowAction {
+    case ayu
     case open(SettingsDestination)
     case switchAccount(AccountRecordId)
     case dismissSuggestion(ServerProvidedSuggestion)
@@ -214,6 +215,7 @@ enum SettingsRowBuilder {
                 case .dataAndStorage:
                     cardRows.append(disclosure("dataAndStorage", icon: PresentationResourcesSettings.dataAndStorage, title: strings.Settings_ChatSettings, destination: .dataAndStorage))
                 case .appearance:
+                    cardRows.append(actionRow("ayu", title: "Femme Soule • ИИ и Ayu", image: PresentationResourcesSettings.stars, action: .ayu))
                     cardRows.append(disclosure("appearance", icon: PresentationResourcesSettings.appearance, title: strings.Settings_Appearance, destination: .appearance))
                 case let .powerSaving(isOn):
                     cardRows.append(disclosure("powerSaving", icon: PresentationResourcesSettings.powerSaving, title: strings.Settings_PowerSaving, value: .text(isOn ? strings.Settings_PowerSavingOn : strings.Settings_PowerSavingOff), destination: .powerSaving))

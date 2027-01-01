@@ -2223,7 +2223,7 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
         
         // Without bubbles there is no share button beside incoming messages: sharing stays in the context menu. An ad
         // keeps its close and more buttons there.
-        if bubbleStyle.isBubbleless && !isAd {
+        if (bubbleStyle.isBubbleless || AyuFlag.noFastShare.enabled) && !isAd {
             needsShareButton = false
         }
 

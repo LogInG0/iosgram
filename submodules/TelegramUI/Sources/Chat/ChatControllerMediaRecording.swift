@@ -286,6 +286,11 @@ extension ChatControllerImpl {
             sendImmediately = true
         }
         
+        if case .send(viewOnce: false) = action,
+           (self.audioRecorderValue != nil && AyuFlag.confirmVoice.enabled) || (self.videoRecorderValue != nil && AyuFlag.confirmVideo.enabled) {
+            updatedAction = .preview
+            sendImmediately = false
+        }
         if let audioRecorderValue = self.audioRecorderValue {
             switch action {
             case .pause:

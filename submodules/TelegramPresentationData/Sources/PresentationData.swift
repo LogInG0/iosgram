@@ -87,6 +87,12 @@ public struct PresentationChatBubbleCorners: Equatable, Hashable {
     /// The corners the app's presentation data takes from the stored settings.
     public init(settings: PresentationChatBubbleSettings) {
         self.init(mainRadius: CGFloat(settings.mainRadius), auxiliaryRadius: CGFloat(settings.auxiliaryRadius), mergeBubbleCorners: settings.mergeBubbleCorners, bubbleMode: settings.bubbleMode, serifMessageText: settings.serifMessageFont)
+        let radius = UserDefaults.standard.integer(forKey: AyuFlag.radiusKey)
+        if (1 ... 20).contains(radius) {
+            self.mainRadius = CGFloat(radius)
+            self.auxiliaryRadius = min(self.auxiliaryRadius, self.mainRadius)
+        }
+        if AyuFlag.noTails.enabled { self.hasTails = false }
     }
 }
 

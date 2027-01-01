@@ -70,6 +70,15 @@ public final class ChatPresentationData {
     }
 
     public static func messageTextFonts(serif: Bool, baseFontSize: CGFloat) -> ChatMessageTextFonts? {
+        if AyuFlag.mono.enabled {
+            let regular = UIFont.monospacedSystemFont(ofSize: baseFontSize, weight: .regular)
+            let bold = UIFont.monospacedSystemFont(ofSize: baseFontSize, weight: .bold)
+            func italic(_ font: UIFont) -> UIFont {
+                let descriptor = font.fontDescriptor
+                return descriptor.withSymbolicTraits(descriptor.symbolicTraits.union(.traitItalic)).map { UIFont(descriptor: $0, size: baseFontSize) } ?? font
+            }
+            return ChatMessageTextFonts(regular: regular, bold: bold, italic: italic(regular), boldItalic: italic(bold))
+        }
         if !serif {
             return nil
         }
