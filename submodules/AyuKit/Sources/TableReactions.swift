@@ -150,6 +150,7 @@ struct TablePose {
             brow = 0.52 * mouth
         case .tail:
             let turn = span(0.21, 0.68, 1.53, 2.43)
+            palm = 0.78 * span(0, 0.51, 2.04, 2.84)
             gaze = -0.25 * span(0, 0.17, 1.57, 1.79)
             head = V(0.23 * turn, -0.54 * turn, -0.14 * beat(1.34, 0.28))
             chest = V(0, -0.39 * turn, 0.085 * act)

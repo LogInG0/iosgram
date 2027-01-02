@@ -326,7 +326,9 @@ final class RigDriver: NSObject, SCNSceneRendererDelegate {
         let dynamics = SecondaryMotion(time: motionTime, momentum: current.still ? 0 : angularVelocity + performance.trail,
                                        emphasis: motion.jaw, tilt: -motion.hair + performance.head.z * 0.74)
         for (node, _, number) in secondary {
-            let a = dynamics.angles(number) + performance.leg(number)
+            var a = dynamics.angles(number) + performance.leg(number)
+            if number == 99 { a *= 1 - performance.table.bottle }
+            if number == 148 { a *= 1 - performance.table.hand }
             node.eulerAngles = SCNVector3(Float(a.x), Float(a.y), Float(a.z))
         }
         let wave = current.still ? 0 : max(0, 1 - age) * sin(min(age, 1) * Double.pi)

@@ -183,15 +183,45 @@ struct Performance {
 }
 
 extension Performance {
+    // Per-phalanx rotations fitted against the skinned glove and the two vessel profiles.
+    private static let shotFlex = [
+        V(0.733, 0.220, 0.573), V(0.660, 0.531, 0.604),
+        V(0.583, 0.713, 0.457), V(0.443, 0.628, 0.433)
+    ]
+    private static let bottleFlex = [
+        V(0.431, 0.333, 0.286), V(0.448, 0.501, 0.335),
+        V(0.484, 0.534, 0.351), V(0.445, 0.440, 0.343)
+    ]
+    private static let shotThumb = [
+        V(0.30318, 0.69311, 0.87213), V(0.44567, -0.23061, 0.55928), V(0.42632, -0.33078, 0.23462)
+    ]
+    private static let bottleThumb = [
+        V(0.66025, -0.79323, -1.26450), V(0.21854, 0.18713, -0.47308), V(-0.00174, 0.01218, 0.13446)
+    ]
+
     /// Each hand has five chains of three joints. Digits run from little finger to thumb.
     /// Local Z flexes across the palm. A diagonal axis through each knuckle fans the fingertips.
     func finger(_ digit: Int, joint: Int, time: Double, left: Bool, pointing: Double, press: Double) -> V {
+        let relaxed = freeFinger(digit, joint: joint, time: time, left: left, pointing: pointing, press: press)
+        let reach = left ? table.bottle : table.hand
+        if reach <= 0 { return relaxed }
+        let target: V
+        if digit == 4 {
+            target = (left ? Self.bottleThumb : Self.shotThumb)[joint]
+        } else {
+            let angles = (left ? Self.bottleFlex : Self.shotFlex)[digit]
+            target = V(0, 0, left ? -angles[joint] : angles[joint])
+        }
+        let progress = min(1, max(0, (reach - 0.36 - 0.035 * Double(digit)) / 0.43))
+        return relaxed + (target - relaxed) * (progress * progress * (3 - 2 * progress))
+    }
+
+    private func freeFinger(_ digit: Int, joint: Int, time: Double, left: Bool, pointing: Double, press: Double) -> V {
         let side = left ? 1.0 : -1.0
         let d = Double(digit)
         let segment = Double(joint)
         let phase = time * (2.6 + d * 0.16) - segment * 0.38 - d * 0.67 + side
         let ripple = 0.34 * sin(phase) + 0.13 * sin(1.74 * phase)
-        let grip = left ? table.bottle : table.hand
         let greet = left ? 0 : wave
         let pleased = left ? 0 : delight
         let cover = left ? 0 : aside
@@ -204,7 +234,7 @@ extension Performance {
         if digit == 4 {
             // Opposition at the saddle joint, with a smaller bend at the tip.
             let spread = 0.25 * hug + 0.11 + 0.26 * greet + 0.18 * show + 0.06 * flick - 0.12 * think
-            let fold = (0.12 + 0.31 * grip + 0.11 * rest + 0.22 * think + 0.033 * ripple) * released + 0.32 * pointing
+            let fold = (0.12 + 0.11 * rest + 0.22 * think + 0.033 * ripple) * released + 0.32 * pointing
             let abduction = spread * released + 0.05 * pointing
             switch joint {
             case 0: return V(-abduction + 0.08 * fold, side * (0.55 * abduction - fold), -side * (fold + 0.018 * ripple))
@@ -221,7 +251,6 @@ extension Performance {
         bend += greet * (0.065 - bend) + 0.32 * flick
         bend += cover * (0.36 + 0.07 * ripple - 0.078 * d - bend)
         bend += hug * (0.1 + 0.06 * ripple - bend)
-        bend += grip * ((knuckle ? 0.92 : 0.71) - bend)
         let point = digit == 3 ? (knuckle ? 0.085 * press : 0.025 * press) : (1.36 - 0.085 * d + 0.055 * press)
         let flex = (ratio + (knuckle && digit != 3 ? 0.13 * pointing : 0)) * (min(1.22, max(0.015, bend)) * released + point * pointing)
         let fan = 0.043 * cover + 0.16 * hug + 0.022 + 0.112 * greet + 0.076 * show + 0.012 * ripple + 0.029 * flick
