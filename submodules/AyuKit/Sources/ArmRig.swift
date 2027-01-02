@@ -12,6 +12,34 @@ final class ArmRig {
     private let original: [(SCNNode, simd_quatf)]
     private let sign: Float
     private let axes: [Vector]
+    private let vesselModel: SCNNode?
+
+    // Prepare once during rig binding, never decode a USDZ in the frame callback.
+    static func loadVessel(bottle: Bool) -> SCNNode? {
+        guard let url = Bundle.main.url(forResource: bottle ? "Vesper-Rum" : "Vesper-Shot", withExtension: "usdz"),
+              let scene = try? SCNScene(url: url, options: [.checkConsistency: true]) else { return nil }
+        let model = SCNNode()
+        for child in scene.rootNode.childNodes { model.addChildNode(child) }
+        let (low, high) = model.boundingBox
+        let height = high.y - low.y
+        guard height.isFinite, height > 0 else { return nil }
+        // Keep the mouth aligned with the stream, independent of the importer's scene units.
+        let scale: Float = (bottle ? 0.164 : 0.051) / height
+        model.simdScale = Vector(repeating: scale)
+        model.position.y = (bottle ? 0.112 : 0.027) - high.y * scale
+        if bottle {
+            model.eulerAngles.y = 1.415
+        } else {
+            model.enumerateChildNodes { node, _ in
+                node.renderingOrder = 20
+                for material in node.geometry?.materials ?? [] {
+                    material.writesToDepthBuffer = false
+                    material.isDoubleSided = true
+                }
+            }
+        }
+        return model
+    }
 
     init?(joints: [String: SCNNode], left: Bool) {
         let side = left ? "l" : "r"
@@ -23,6 +51,7 @@ final class ArmRig {
             (0..<3).compactMap { joints["n" + String(start + offset + $0)] }
         }
         guard fingers.allSatisfy({ $0.count == 3 }) else { return nil }
+        self.vesselModel = Self.loadVessel(bottle: left)
         self.upper = upper
         self.elbow = elbow
         self.hand = hand
@@ -40,6 +69,7 @@ final class ArmRig {
         glass = nil
         juice = nil
         stream = nil
+        surface = nil
         for (node, base) in original { node.simdOrientation = base }
     }
 
@@ -119,6 +149,7 @@ final class ArmRig {
     private var glass: SCNNode?
     private var juice: SCNNode?
     private var stream: SCNNode?
+    private var surface: SCNNode?
 
     // Compute in bottle space after BOTH arms have moved, including the chest and wrists.
     func pour(into other: ArmRig, cue: TablePose) {
@@ -127,7 +158,7 @@ final class ArmRig {
         guard cue.flow > 0, let bottle = glass, let cup = other.glass,
               !cup.isHidden, !bottle.isHidden else { return }
         let start = Vector(0, 0.112, 0)
-        let end = cup.simdConvertPosition(Vector(0, -0.021 + Float(cue.fill) * 0.038, 0), to: bottle)
+        let end = cup.simdConvertPosition(Vector(0, -0.016 + Float(cue.fill) * 0.033, 0), to: bottle)
         let delta = end - start
         let length = simd_length(delta)
         guard length > 0.001 else { return }
@@ -158,33 +189,44 @@ final class ArmRig {
                 return part
             }
             let gold = UIColor(red: 1.0, green: 0.79, blue: 0.43, alpha: 1)
-            let amber = UIColor(red: 0.98, green: 0.47, blue: 0.08, alpha: 1)
+            let pink = UIColor(red: 0.97, green: 0.18, blue: 0.45, alpha: 1)
             if sign < 0 {
-                _ = add(SCNTorus(ringRadius: 0.018, pipeRadius: 0.0016), y: 0.027, color: gold)
-                _ = add(SCNCylinder(radius: 0.0145, height: 0.004), y: -0.023, color: gold)
-                juice = add(SCNCylinder(radius: 0.014, height: 0.038), y: -0.002, color: amber)
-                let wall = add(SCNCone(topRadius: 0.018, bottomRadius: 0.014, height: 0.050), y: 0.002, color: .white)
-                wall.opacity = 0.24
-                wall.geometry?.firstMaterial?.writesToDepthBuffer = false
-                wall.renderingOrder = 20
-            } else {
-                let rum = UIColor(red: 0.39, green: 0.13, blue: 0.07, alpha: 1)
-                let paper = UIColor(red: 1, green: 0.88, blue: 0.65, alpha: 1)
-                let red = UIColor(red: 0.54, green: 0.09, blue: 0.14, alpha: 1)
-                func band(_ radius: CGFloat, _ height: CGFloat, _ center: Float, _ color: UIColor) {
-                    _ = add(SCNCylinder(radius: radius, height: height), y: center, color: color)
+                if let vesselModel {
+                    holder.addChildNode(vesselModel)
+                } else {
+                    _ = add(SCNTorus(ringRadius: 0.0186, pipeRadius: 0.001), y: 0.026, color: .white)
+                    _ = add(SCNCylinder(radius: 0.0138, height: 0.007), y: -0.020, color: .white)
+                    let wall = add(SCNCone(topRadius: 0.0195, bottomRadius: 0.0144, height: 0.042), y: 0.005, color: .white)
+                    wall.opacity = 0.23
+                    wall.geometry?.firstMaterial?.writesToDepthBuffer = false
+                    wall.renderingOrder = 20
                 }
-                band(0.0195, 0.005, -0.0495, gold)
-                band(0.019, 0.089, -0.0025, rum)
-                band(0.0196, 0.050, -0.002, paper)
-                band(0.0199, 0.030, -0.003, red)
-                band(0.020, 0.003, -0.0195, gold)
-                band(0.020, 0.003, 0.0135, gold)
-                _ = add(SCNCone(topRadius: 0.009, bottomRadius: 0.019, height: 0.024), y: 0.054, color: rum)
-                band(0.009, 0.046, 0.089, rum)
-                band(0.0096, 0.017, 0.0925, red)
-                band(0.011, 0.005, 0.1095, gold)
-                stream = add(SCNCone(topRadius: 0.0023, bottomRadius: 0.003, height: 1), y: 0, color: amber)
+                juice = add(SCNCone(topRadius: 0.0165, bottomRadius: 0.0125, height: 0.033), y: 0, color: pink)
+                surface = add(SCNCylinder(radius: 0.0165, height: 0.001), y: 0,
+                              color: UIColor(red: 1, green: 0.61, blue: 0.82, alpha: 1))
+            } else {
+                if let vesselModel {
+                    holder.addChildNode(vesselModel)
+                } else {
+                    // A standalone simulator host may have no application resources.
+                    let rum = UIColor(red: 0.39, green: 0.13, blue: 0.07, alpha: 1)
+                    let paper = UIColor(red: 1, green: 0.88, blue: 0.65, alpha: 1)
+                    let red = UIColor(red: 0.54, green: 0.09, blue: 0.14, alpha: 1)
+                    func band(_ radius: CGFloat, _ height: CGFloat, _ center: Float, _ color: UIColor) {
+                        _ = add(SCNCylinder(radius: radius, height: height), y: center, color: color)
+                    }
+                    band(0.0195, 0.005, -0.0495, gold)
+                    band(0.019, 0.089, -0.0025, rum)
+                    band(0.0196, 0.050, -0.002, paper)
+                    band(0.0199, 0.030, -0.003, red)
+                    band(0.020, 0.003, -0.0195, gold)
+                    band(0.020, 0.003, 0.0135, gold)
+                    _ = add(SCNCone(topRadius: 0.009, bottomRadius: 0.019, height: 0.024), y: 0.054, color: rum)
+                    band(0.009, 0.046, 0.089, rum)
+                    band(0.0096, 0.017, 0.0925, red)
+                    band(0.011, 0.005, 0.1095, gold)
+                }
+                stream = add(SCNCone(topRadius: 0.0023, bottomRadius: 0.003, height: 1), y: 0, color: pink)
                 stream?.isHidden = true
             }
             glass = holder
@@ -192,8 +234,17 @@ final class ArmRig {
         }
         glass?.isHidden = false
         glass?.opacity = CGFloat(visibility)
-        juice?.scale.y = Float(cue.fill)
-        juice?.position.y = -0.021 + Float(cue.fill) * 0.019
+        if let juice, let surface, let liquid = juice.geometry as? SCNCone {
+            let fill = Float(cue.fill)
+            juice.isHidden = fill < 0.015
+            surface.isHidden = juice.isHidden
+            let radius = 0.0125 + 0.004 * fill
+            if liquid.topRadius != CGFloat(radius) { liquid.topRadius = CGFloat(radius) }
+            juice.scale.y = max(0.001, fill)
+            juice.position.y = -0.016 + fill * 0.0165
+            surface.position.y = -0.016 + fill * 0.033
+            surface.simdScale = Vector(radius / 0.0165, 1, radius / 0.0165)
+        }
     }
 
     /// Aim each segment in its parent's coordinates. Cuffs follow the forearm.

@@ -12,7 +12,7 @@ enum TableReaction: String, CaseIterable {
     case dare = "Твой ход"
     case win = "Победа"
     case bow = "Поклон"
-    case pour = "Ром · налить и выпить"
+    case pour = "Налить и выпить"
     case doze = "Задремала"
     case stretch = "Потянуться"
     case whisper = "По секрету"
@@ -150,9 +150,9 @@ struct TablePose {
             brow = 0.52 * mouth
         case .tail:
             let turn = span(0.21, 0.68, 1.53, 2.43)
-            gaze = 0.31 * span(0, 0.17, 1.57, 1.79)
-            head = V(0.15 * turn, 0.54 * turn, 0.14 * beat(1.34, 0.28))
-            chest = V(0, 0.39 * turn, -0.085 * act)
+            gaze = -0.25 * span(0, 0.17, 1.57, 1.79)
+            head = V(0.23 * turn, -0.54 * turn, -0.14 * beat(1.34, 0.28))
+            chest = V(0, -0.39 * turn, 0.085 * act)
             brow = 0.74 * hit
             grin = span(1.22, 1.73, 2.12, 2.66)
             impulse = 0.87 * hit - 0.72 * beat(1.76, 0.25)

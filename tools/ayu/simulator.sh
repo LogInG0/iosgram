@@ -23,6 +23,7 @@ else
 ios=(xcrun --sdk iphonesimulator swiftc -target "$(uname -m)-apple-ios15.0-simulator" -sdk "$(xcrun --sdk iphonesimulator --show-sdk-path)")
 app="$work/Panel.app"
 mkdir -p "$app"
+cp Telegram/Telegram-iOS/Resources/Vesper-{Rum,Shot}.usdz "$app/"
 "${ios[@]}" -emit-library -static -emit-module -module-name TelegramCore \
     submodules/TelegramCore/Sources/Ayu/AyuOptions.swift \
     -emit-module-path "$work/TelegramCore.swiftmodule" -o "$work/libTelegramCore.a"
