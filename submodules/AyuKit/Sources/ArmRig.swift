@@ -28,7 +28,18 @@ final class ArmRig {
         model.simdScale = Vector(repeating: scale)
         model.position.y = (bottle ? 0.112 : 0.027) - high.y * scale
         if bottle {
-            model.eulerAngles.y = 1.415
+            // The broad shoulder is not where the fingers touch. Measure the label band.
+            if let wrap = model.childNode(withName: "Wrap", recursively: true) {
+                let (minPoint, maxPoint) = wrap.boundingBox
+                let lowEdge = wrap.convertPosition(minPoint, to: model)
+                let highEdge = wrap.convertPosition(maxPoint, to: model)
+                let width = abs(highEdge.x - lowEdge.x)
+                if width > 0, width.isFinite {
+                    let radial = min(scale * 1.35, max(scale * 0.75, 0.046 / width))
+                    model.simdScale = Vector(radial, scale, radial)
+                }
+            }
+            model.eulerAngles.y = -0.235
         } else {
             model.enumerateChildNodes { node, _ in
                 node.renderingOrder = 20
@@ -76,74 +87,74 @@ final class ArmRig {
     // Local rotations fitted to the normalized shoulders, cuffs and palms.
     // Interpolate in joint space so the elbow cannot flip when the wrist rises.
     private static let greeting = [
-        simd_quatf(ix: -0.07531, iy: 0.05533, iz: -0.21648, r: 0.97180),
-        simd_quatf(ix: -0.28338, iy: 0.23829, iz: -0.55744, r: 0.74308),
-        simd_quatf(ix: -0.00661, iy: -0.11745, iz: -0.29821, r: 0.94722)
+        simd_quatf(ix: -0.0753103, iy: 0.0553302, iz: -0.2164809, r: 0.9718040),
+        simd_quatf(ix: -0.3576148, iy: 0.2200145, iz: -0.5247374, r: 0.7405106),
+        simd_quatf(ix: 0.0196998, iy: -0.0361279, iz: -0.2474804, r: 0.9680187)
     ]
     private static let chin = [
-        simd_quatf(ix: -0.24270, iy: 0.17416, iz: 0.18667, r: 0.93591),
-        simd_quatf(ix: -0.66687, iy: 0.56078, iz: 0.33160, r: 0.36173),
-        simd_quatf(ix: 0.42789, iy: 0.48923, iz: -0.18485, r: 0.73715)
+        simd_quatf(ix: -0.2626057, iy: 0.1860928, iz: 0.1950570, r: 0.9264775),
+        simd_quatf(ix: -0.4971568, iy: 0.7390544, iz: -0.3075704, r: 0.3347149),
+        simd_quatf(ix: 0.0784431, iy: -0.0436231, iz: -0.1454775, r: 0.9852817)
     ]
     private static let palm = [
-        simd_quatf(ix: -0.04170, iy: 0.03000, iz: 0.02930, r: 0.99820),
-        simd_quatf(ix: -0.41390, iy: 0.34810, iz: -0.30590, r: 0.78360),
-        simd_quatf(ix: 0.49320, iy: 0.24210, iz: -0.25450, r: 0.79580)
+        simd_quatf(ix: -0.0417021, iy: 0.0300015, iz: 0.0293015, r: 0.9982496),
+        simd_quatf(ix: -0.0318221, iy: 0.4934382, iz: -0.5187572, r: 0.6974217),
+        simd_quatf(ix: 0.2613559, iy: -0.1032063, iz: -0.0979857, r: 0.9546938)
     ]
     private static let akimbo = [
-        simd_quatf(ix: -0.00129, iy: -0.00141, iz: 0.10328, r: 0.99465),
-        simd_quatf(ix: -0.22386, iy: -0.18825, iz: -0.68240, r: 0.66991),
-        simd_quatf(ix: 0.06847, iy: 0.06219, iz: -0.02349, r: 0.99544)
+        simd_quatf(ix: -0.0748931, iy: 0.0133910, iz: 0.2928885, r: 0.9531149),
+        simd_quatf(ix: -0.1365326, iy: -0.0269887, iz: -0.7886544, r: 0.5988779),
+        simd_quatf(ix: 0.1261932, iy: -0.1022802, iz: 0.0168586, r: 0.9865748)
     ]
 
     private static let heart = [
-        simd_quatf(ix: -0.07362, iy: 0.05286, iz: 0.05096, r: 0.99458),
-        simd_quatf(ix: -0.68504, iy: 0.57606, iz: 0.17970, r: 0.40815),
-        simd_quatf(ix: 0.21650, iy: 0.54547, iz: -0.19730, r: 0.78528)
+        simd_quatf(ix: -0.1247903, iy: 0.0871885, iz: 0.0631755, r: 0.9863237),
+        simd_quatf(ix: -0.4609587, iy: 0.7112330, iz: -0.3478315, r: 0.4008464),
+        simd_quatf(ix: -0.0394503, iy: 0.0518148, iz: -0.2400319, r: 0.9685781)
     ]
     private static let embrace = [
-        simd_quatf(ix: -0.44651, iy: 0.32421, iz: -0.47068, r: 0.68846),
-        simd_quatf(ix: -0.26787, iy: 0.22525, iz: -0.02300, r: 0.93647),
-        simd_quatf(ix: 0.25624, iy: -0.27693, iz: -0.01797, r: 0.92592)
+        simd_quatf(ix: -0.4465100, iy: 0.3242100, iz: -0.4706800, r: 0.6884600),
+        simd_quatf(ix: -0.2940658, iy: 0.1951281, iz: -0.0080621, r: 0.9356203),
+        simd_quatf(ix: 0.2227136, iy: -0.1911597, iz: -0.0147543, r: 0.9558446)
     ]
 
     private static let aside = [
-        simd_quatf(ix: -0.33404, iy: 0.24049, iz: 0.08710, r: 0.90719),
-        simd_quatf(ix: -0.66669, iy: 0.56063, iz: 0.01839, r: 0.49080),
-        simd_quatf(ix: 0.22542, iy: 0.30206, iz: -0.11428, r: 0.91918)
+        simd_quatf(ix: -0.3340403, iy: 0.2404902, iz: 0.0871001, r: 0.9071908),
+        simd_quatf(ix: -0.5347337, iy: 0.6552622, iz: -0.2618575, r: 0.4648892),
+        simd_quatf(ix: 0.0518947, iy: 0.0369825, iz: -0.1152612, r: 0.9912891)
     ]
 
     private static let cheers = [
-        simd_quatf(ix: -0.23916, iy: 0.17372, iz: -0.26540, r: 0.91771),
-        simd_quatf(ix: -0.91578, iy: 0.09264, iz: 0.00935, r: 0.39073),
-        simd_quatf(ix: 0.27655, iy: -0.54088, iz: 0.21033, r: 0.76599)
+        simd_quatf(ix: -0.0741654, iy: 0.0555369, iz: -0.4378870, r: 0.8942428),
+        simd_quatf(ix: -0.8180535, iy: 0.0238434, iz: 0.4508316, r: 0.3563297),
+        simd_quatf(ix: 0.0995306, iy: -0.1902584, iz: 0.0497240, r: 0.9754091)
     ]
     private static let drink = [
-        simd_quatf(ix: -0.45880, iy: 0.33233, iz: -0.30946, r: 0.76374),
-        simd_quatf(ix: -0.86074, iy: 0.26627, iz: -0.00822, r: 0.43378),
-        simd_quatf(ix: 0.22033, iy: -0.38735, iz: 0.40675, r: 0.79748)
+        simd_quatf(ix: -0.3493279, iy: 0.2542623, iz: -0.4986769, r: 0.7514267),
+        simd_quatf(ix: -0.8778752, iy: 0.2312168, iz: 0.1746624, r: 0.3812702),
+        simd_quatf(ix: 0.1740205, iy: -0.2320806, iz: 0.1253208, r: 0.9487624)
     ]
 
     private static let pickup = [
-        simd_quatf(ix: -0.02138, iy: 0.01687, iz: -0.31050, r: 0.95018),
-        simd_quatf(ix: -0.30648, iy: -0.39595, iz: 0.03124, r: 0.86505),
-        simd_quatf(ix: -0.27546, iy: 0.06931, iz: 0.47309, r: 0.83397)
+        simd_quatf(ix: -0.0046224, iy: 0.0033109, iz: 0.0048379, r: 0.9999721),
+        simd_quatf(ix: -0.6495263, iy: -0.1404708, iz: -0.1864751, r: 0.7236094),
+        simd_quatf(ix: -0.0447450, iy: -0.0333951, iz: 0.0922602, r: 0.9941683)
     ]
 
     private static let carry = [
-        simd_quatf(ix: -0.12726, iy: 0.09134, iz: 0.09348, r: 0.98322),
-        simd_quatf(ix: -0.67515, iy: 0.33223, iz: 0.20011, r: 0.62749),
-        simd_quatf(ix: 0.09623, iy: -0.17597, iz: 0.33644, r: 0.92010)
+        simd_quatf(ix: -0.1844257, iy: 0.1334829, iz: -0.1023638, r: 0.9683445),
+        simd_quatf(ix: -0.5609147, iy: 0.2438709, iz: 0.4846106, r: 0.6253433),
+        simd_quatf(ix: 0.0109461, iy: -0.0400377, iz: 0.0502547, r: 0.9978736)
     ]
     private static let upright = [
-        simd_quatf(ix: -0.11455, iy: 0.08278, iz: -0.03670, r: 0.98928),
-        simd_quatf(ix: -0.77940, iy: 0.09210, iz: -0.09266, r: 0.61276),
-        simd_quatf(ix: 0.09961, iy: -0.26825, iz: 0.51451, r: 0.80833)
+        simd_quatf(ix: -0.0097207, iy: 0.0080851, iz: -0.2294946, r: 0.9732278),
+        simd_quatf(ix: -0.7196121, iy: 0.0952660, iz: 0.3230251, r: 0.6072376),
+        simd_quatf(ix: -0.0019308, iy: -0.0631877, iz: -0.0140619, r: 0.9979007)
     ]
     private static let tip = [
-        simd_quatf(ix: -0.51220, iy: 0.36981, iz: -0.09085, r: 0.76983),
-        simd_quatf(ix: -0.26858, iy: 0.54350, iz: -0.45951, r: 0.64909),
-        simd_quatf(ix: 0.12604, iy: -0.05332, iz: 0.90737, r: 0.39743)
+        simd_quatf(ix: -0.3078711, iy: 0.2223472, iz: -0.0678569, r: 0.9225901),
+        simd_quatf(ix: -0.3594390, iy: 0.5880645, iz: -0.5569796, r: 0.4634193),
+        simd_quatf(ix: 0.0799760, iy: -0.0174578, iz: 0.0817113, r: 0.9932886)
     ]
 
     private var glass: SCNNode?
@@ -174,7 +185,9 @@ final class ArmRig {
         if glass == nil {
             let holder = SCNNode()
             let unit = simd_length(hand.simdPosition) / 0.11498
-            holder.simdPosition = Vector(sign * 0.018, -0.049, 0) * unit
+            let shotCenter = Vector(-0.0083532, -0.038886, 0.0015)
+            let bottleCenter = Vector(0.0041198, -0.043278, 0.0015)
+            holder.simdPosition = (sign < 0 ? shotCenter : bottleCenter) * unit
             holder.eulerAngles.x = .pi / 2
             holder.simdScale = Vector(repeating: unit)
             func add(_ geometry: SCNGeometry, y: Float, color: UIColor) -> SCNNode {
@@ -215,13 +228,13 @@ final class ArmRig {
                     func band(_ radius: CGFloat, _ height: CGFloat, _ center: Float, _ color: UIColor) {
                         _ = add(SCNCylinder(radius: radius, height: height), y: center, color: color)
                     }
-                    band(0.0195, 0.005, -0.0495, gold)
-                    band(0.019, 0.089, -0.0025, rum)
-                    band(0.0196, 0.050, -0.002, paper)
-                    band(0.0199, 0.030, -0.003, red)
-                    band(0.020, 0.003, -0.0195, gold)
-                    band(0.020, 0.003, 0.0135, gold)
-                    _ = add(SCNCone(topRadius: 0.009, bottomRadius: 0.019, height: 0.024), y: 0.054, color: rum)
+                    band(0.0229, 0.005, -0.0495, gold)
+                    band(0.0226, 0.089, -0.0025, rum)
+                    band(0.0228, 0.050, -0.002, paper)
+                    band(0.0229, 0.030, -0.003, red)
+                    band(0.023, 0.003, -0.0195, gold)
+                    band(0.023, 0.003, 0.0135, gold)
+                    _ = add(SCNCone(topRadius: 0.009, bottomRadius: 0.0226, height: 0.024), y: 0.054, color: rum)
                     band(0.009, 0.046, 0.089, rum)
                     band(0.0096, 0.017, 0.0925, red)
                     band(0.011, 0.005, 0.1095, gold)
@@ -253,9 +266,9 @@ final class ArmRig {
         let left = sign > 0
         let blend: Float = left == towardsLeft ? reach : 0
         let rest: [Vector] = [
-            Vector(left ? 0.49 + 0.14 * beat : 0.29, -1, 0.16),
-            left ? Vector(0.42 - 0.38 * beat, -0.95 + 0.41 * beat, 0.52 + 0.36 * beat) : Vector(0.04, -1, 0.24),
-            left ? Vector(0.27 - 0.35 * beat, -0.9 + 0.62 * beat, 0.39 + 0.55 * beat) : Vector(0.01, -1, 0.20)
+            Vector(left ? 0.49 + 0.14 * beat : 0.62, -1, left ? 0.16 : 0.34),
+            left ? Vector(0.42 - 0.38 * beat, -0.95 + 0.41 * beat, 0.52 + 0.36 * beat) : Vector(0.32, -1, 0.58),
+            left ? Vector(0.27 - 0.35 * beat, -0.9 + 0.62 * beat, 0.39 + 0.55 * beat) : Vector(0.19, -1, 0.45)
         ]
         let extended = [Vector(0.62, -0.85, 0.16), Vector(0.47, -0.75 + 0.24 * press, 0.50 + 0.52 * press),
                         Vector(0.59, -0.27 - 0.12 * press, 0.82)]
@@ -291,15 +304,36 @@ final class ArmRig {
                 let mirrored = simd_quatf(ix: lift.x, iy: -lift.y, iz: -lift.z, r: lift.w)
                 target = simd_slerp(target, mirrored, Float(pose.table.bottle))
             }
+            // Bound anatomical flexion after blending. This also covers interruption,
+            // pointing, the wave oscillation and transitions between unrelated gestures.
+            if k == 2 {
+                let palm = simd_normalize(Vector(0.72 * sign, -0.694, 0))
+                target = Self.limitBend(target, from: axes[1], to: palm, radians: 0.67)
+            } else if k == 1 {
+                target = Self.limitBend(target, from: axes[0], to: axes[1], radians: 2.43)
+            }
             joint.simdOrientation = target.normalized
         }
         for (index, finger) in fingers.enumerated() {
             for (k, joint) in finger.enumerated() {
                 let a = pose.finger(index, joint: k, time: Double(time), left: left,
                                     pointing: Double(blend), press: Double(press))
-                joint.eulerAngles = SCNVector3(Float(a.x), Float(a.y), Float(a.z))
+                let x = simd_quatf(angle: Float(a.x), axis: Vector(1, 0, 0))
+                let y = simd_quatf(angle: Float(a.y), axis: Vector(0, 1, 0))
+                let z = simd_quatf(angle: Float(a.z), axis: Vector(0, 0, 1))
+                joint.simdOrientation = z * y * x
             }
         }
+    }
+
+    private static func limitBend(_ rotation: simd_quatf, from axis: Vector, to bone: Vector, radians: Float) -> simd_quatf {
+        let direction = rotation.act(bone)
+        let cosine = simd_dot(direction, axis)
+        guard cosine < cos(radians) else { return rotation }
+        let angle = acos(max(-1, min(1, cosine)))
+        let correction = simd_quatf(from: direction, to: axis)
+        let identity = simd_quatf(real: 1, imag: .zero)
+        return simd_slerp(identity, correction, 1 - radians / angle) * rotation
     }
 
     /// Use the fingertip, beyond the final phalanx, as the contact point.

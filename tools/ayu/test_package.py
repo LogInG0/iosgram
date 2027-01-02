@@ -66,9 +66,19 @@ def check():
             file.writestr("Payload/Telegram.app/Info.plist", plistlib.dumps(
                 dict(CFBundleDisplayName="iosgram", CFBundleExecutable="Fixture")))
             file.writestr("Payload/Telegram.app/Fixture", b"offline iosgram.plist fixture")
+            file.writestr(APP + "Vesper-Rum.usdz", b"original")
+        replacement = Path(work) / "local.usdz"
+        with zipfile.ZipFile(replacement, "w") as prop:
+            prop.writestr("model.usdc", b"local fixture")
+        private = Path(work) / "with-bottle.zip"
+        personalize(archive, private, credentials["TG_API_ID"], credentials["TG_API_HASH"], bottle=replacement)
+        with zipfile.ZipFile(private) as file:
+            assert file.namelist().count(APP + "Vesper-Rum.usdz") == 1
+            assert file.read(APP + "Vesper-Rum.usdz") == replacement.read_bytes()
         result = Path(work) / "personalized.zip"
         personalize(archive, result, credentials["TG_API_ID"], credentials["TG_API_HASH"])
         with zipfile.ZipFile(result) as file:
+            assert file.read(APP + "Vesper-Rum.usdz") == b"original"
             values = plistlib.loads(file.read("Payload/Telegram.app/iosgram.plist"))
             assert values == dict(apiId=123, apiHash=credentials["TG_API_HASH"])
         assert not result.stat().st_mode & 0o077

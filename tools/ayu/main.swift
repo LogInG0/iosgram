@@ -446,3 +446,29 @@ for cancel in [false, true] {
     }
 }
 print("PASS: disabling autoplay or choosing another skit safely releases both props")
+
+// The glove should remain fixed in prop space even when a blink or breath changes the pose.
+for cue in [TableReaction.pour, .toast, .sip, .sour] {
+    for left in [false, true] {
+        var baseline: [SIMD3<Double>]?
+        for frame in 0..<360 {
+            let time = Double(frame) / 120
+            let skit = TablePose(cue, age: time)
+            guard (left ? skit.bottleVisible : skit.prop) > 0 else { continue }
+            let pose = Performance().performing(skit)
+            let angles = (0..<15).map { i in
+                pose.finger(i / 3, joint: i % 3, time: time, left: left, pointing: 0, press: 0)
+            }
+            if let baseline {
+                for (a, b) in zip(angles, baseline) {
+                    let d = a - b
+                    precondition(abs(d.x) + abs(d.y) + abs(d.z) < 0.00001)
+                }
+            } else {
+                baseline = angles
+            }
+        }
+        precondition((baseline != nil) == (!left || cue == .pour))
+    }
+}
+print("PASS: both fitted grips stay stable through the pour, toast, sip and sour reaction")
