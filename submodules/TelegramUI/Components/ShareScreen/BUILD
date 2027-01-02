@@ -9,6 +9,8 @@ swift_library(
         "Sources/**/*.swift",
     ]),
     copts = [
+        # Swift 6.3.3 crashes in CopyPropagation on ShareScreen.init in optimized device builds.
+        "-Onone",
         "-warnings-as-errors",
     ],
     deps = [

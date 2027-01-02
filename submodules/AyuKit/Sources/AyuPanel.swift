@@ -114,7 +114,7 @@ private struct AssistantScreen: View {
             if model.supportsTable && !reduceMotion {
                 Menu("Реакции Фам") {
                     Toggle("Сценки в ожидании", isOn: $idleEnabled)
-                    ForEach(TableReaction.allCases, id: \.self) { action in
+                    ForEach([TableReaction.pour] + TableReaction.allCases.filter { $0 != .pour }, id: \.self) { action in
                         Button(action.rawValue) {
                             typing = false
                             cue = action

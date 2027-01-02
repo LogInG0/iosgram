@@ -191,7 +191,7 @@ extension Performance {
         let segment = Double(joint)
         let phase = time * (2.6 + d * 0.16) - segment * 0.38 - d * 0.67 + side
         let ripple = 0.34 * sin(phase) + 0.13 * sin(1.74 * phase)
-        let grip = left ? 0 : table.hand
+        let grip = left ? table.bottle : table.hand
         let greet = left ? 0 : wave
         let pleased = left ? 0 : delight
         let cover = left ? 0 : aside

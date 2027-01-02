@@ -383,10 +383,15 @@ for fps in [24, 30, 60, 120] {
             let t = Double(frame) / Double(fps)
             let pose = TablePose(cue, age: t)
             let face = Performance().performing(pose).expression(RigMotion())
-            for value in [pose.hand, pose.fill, pose.sip, pose.prop, pose.raise, face.blink, face.rightBlink, face.jaw] {
+            for value in [pose.hand, pose.fill, pose.sip, pose.prop, pose.raise, pose.tilt, pose.bottle, pose.bottleLift, pose.flow, pose.bottleVisible, face.blink, face.rightBlink, face.jaw] {
                 precondition(value.isFinite && value >= 0 && value <= 1.001)
             }
             if pose.prop > 0.1 { precondition(pose.hand > 0.93) }
+            if pose.bottleVisible > 0.1 { precondition(pose.bottle > 0.93) }
+            if pose.flow > 0 {
+                precondition(pose.prop == 1 && pose.bottleVisible == 1 && pose.tilt == 1)
+                precondition(pose.carry == 1 && pose.raise == 1 && pose.bottleLift == 1)
+            }
             if abs(pose.head.x) + abs(pose.head.y) + abs(pose.head.z) > 0.051 { seen = true }
             if t == 3 { precondition(pose.prop == 0 && pose.head == .zero) }
         }
@@ -395,10 +400,11 @@ for fps in [24, 30, 60, 120] {
     var director = IdleDirector()
     for i in 0...fps * 25 {
         let t = Double(i) / Double(fps)
-        let playing = director.sample(at: t, enabled: true, busy: t >= 6.7 && t < 19)
+        let playing = director.sample(at: t, enabled: true, busy: t >= 8.25 && t < 19)
         if t < 4.2 { precondition(playing.weight == 0) }
-        if t >= 6.46 && t < 6.69 { precondition(playing.prop == 1 && playing.sip > 0.97) }
-        if t > 7.6 && t < 24.3 { precondition(playing.prop == 0 && playing.hand == 0 && playing.weight == 0) }
+        if t >= 7.72 && t < 8.23 { precondition(playing.flow == 1 && playing.prop == 1) }
+        if t > 8.36 && t < 19 { precondition(playing.flow == 0) }
+        if t > 9.2 && t < 24.3 { precondition(playing.bottle == 0 && playing.bottleVisible == 0 && playing.prop == 0 && playing.hand == 0 && playing.weight == 0) }
         if t > 24.95 { precondition(playing.weight > 0) }
     }
     var disabled = IdleDirector()
@@ -407,4 +413,36 @@ for fps in [24, 30, 60, 120] {
         precondition(value.weight == 0)
     }
 }
-print("PASS: ten skits, grip, sip, interruption, held draft and idle resumption at four frame rates")
+print("PASS: 17 skits, two-hand pour, grip, sip, interruption, held draft and idle resumption at four frame rates")
+
+for fps in [24, 30, 60, 120] {
+    var director = IdleDirector()
+    var full = false, consumed = false
+    for i in 0...10 * fps {
+        let t = Double(i) / Double(fps)
+        let v = director.sample(at: t, enabled: false, busy: false, requested: .pour, id: 1)
+        if t > 1.1 && t < 3.35 { precondition(v.prop == 1 && v.fill < 0.02) }
+        if t > 4.4 && t < 6.9 { precondition(v.fill > 0.92 && v.flow == 0); full = true }
+        if v.sip > 0 { precondition(full && v.bottleVisible == 0 && v.flow == 0) }
+        if t > 7.65 && t < 8.0 { precondition(v.fill < 0.02); consumed = true }
+        let stopped = v.stowing(after: 0.83)
+        precondition(stopped.bottleVisible == 0 && stopped.flow == 0 && stopped.prop == 0)
+    }
+    precondition(full && consumed)
+}
+print("PASS: empty glass, fill, bottle returned, sip, empty again and clean cancellation")
+
+for cancel in [false, true] {
+    var director = IdleDirector()
+    for i in 0...600 {
+        let t = Double(i) / 60
+        let switchNow = i >= 480
+        let v = director.sample(at: t, enabled: !switchNow, busy: false,
+                                requested: cancel ? nil : .stretch, id: switchNow ? 1 : 0)
+        if i == 480 { precondition(v.flow == 1) }
+        if i >= 485 { precondition(v.flow == 0) }
+        if i >= 531 { precondition(v.prop == 0 && v.bottleVisible == 0) }
+        if i == 600 { precondition(cancel ? v.weight == 0 : v.open > 0.8) }
+    }
+}
+print("PASS: disabling autoplay or choosing another skit safely releases both props")
