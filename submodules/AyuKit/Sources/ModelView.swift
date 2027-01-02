@@ -384,6 +384,7 @@ final class RigDriver: NSObject, SCNSceneRendererDelegate {
                 arm.pose(time: Float(motionTime), beat: current.still ? 0.24 : Float(beat), reach: returningReach,
                          press: Float(gesture.press), towardsLeft: towardsLeft, pose: performance)
             }
+            arms[0].pour(into: arms[1], cue: performance.table)
             pivot.simdPosition = basePivot + SIMD3<Float>(performance.offset + performance.arrival) * Float((initialCamera?.1 ?? 1.085) / 1.085)
             if gesture.press > 0, let camera = renderer.pointOfView, let lens = camera.camera {
                 let tip = arms[towardsLeft ? 0 : 1].contact(in: pivot, unit: unit)

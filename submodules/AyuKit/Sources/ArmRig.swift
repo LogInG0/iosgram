@@ -39,6 +39,7 @@ final class ArmRig {
         glass?.removeFromParentNode()
         glass = nil
         juice = nil
+        stream = nil
         for (node, base) in original { node.simdOrientation = base }
     }
 
@@ -99,16 +100,50 @@ final class ArmRig {
         simd_quatf(ix: -0.27546, iy: 0.06931, iz: 0.47309, r: 0.83397)
     ]
 
+    private static let carry = [
+        simd_quatf(ix: -0.12726, iy: 0.09134, iz: 0.09348, r: 0.98322),
+        simd_quatf(ix: -0.67515, iy: 0.33223, iz: 0.20011, r: 0.62749),
+        simd_quatf(ix: 0.09623, iy: -0.17597, iz: 0.33644, r: 0.92010)
+    ]
+    private static let upright = [
+        simd_quatf(ix: -0.11455, iy: 0.08278, iz: -0.03670, r: 0.98928),
+        simd_quatf(ix: -0.77940, iy: 0.09210, iz: -0.09266, r: 0.61276),
+        simd_quatf(ix: 0.09961, iy: -0.26825, iz: 0.51451, r: 0.80833)
+    ]
+    private static let tip = [
+        simd_quatf(ix: -0.51220, iy: 0.36981, iz: -0.09085, r: 0.76983),
+        simd_quatf(ix: -0.26858, iy: 0.54350, iz: -0.45951, r: 0.64909),
+        simd_quatf(ix: 0.12604, iy: -0.05332, iz: 0.90737, r: 0.39743)
+    ]
+
     private var glass: SCNNode?
     private var juice: SCNNode?
+    private var stream: SCNNode?
+
+    // Compute in bottle space after BOTH arms have moved, including the chest and wrists.
+    func pour(into other: ArmRig, cue: TablePose) {
+        guard let stream else { return }
+        stream.isHidden = true
+        guard cue.flow > 0, let bottle = glass, let cup = other.glass,
+              !cup.isHidden, !bottle.isHidden else { return }
+        let start = Vector(0, 0.112, 0)
+        let end = cup.simdConvertPosition(Vector(0, -0.021 + Float(cue.fill) * 0.038, 0), to: bottle)
+        let delta = end - start
+        let length = simd_length(delta)
+        guard length > 0.001 else { return }
+        stream.simdPosition = (start + end) / 2
+        stream.simdOrientation = simd_quatf(from: Vector(0, 1, 0), to: delta / length)
+        stream.simdScale = Vector(Float(cue.flow), length, Float(cue.flow))
+        stream.isHidden = false
+    }
 
     private func updateGlass(_ cue: TablePose) {
-        guard sign < 0 else { return }
-        guard cue.prop > 0 else { glass?.isHidden = true; return }
+        let visibility = sign < 0 ? cue.prop : cue.bottleVisible
+        guard visibility > 0 else { glass?.isHidden = true; return }
         if glass == nil {
             let holder = SCNNode()
             let unit = simd_length(hand.simdPosition) / 0.11498
-            holder.simdPosition = Vector(-0.018, -0.049, 0) * unit
+            holder.simdPosition = Vector(sign * 0.018, -0.049, 0) * unit
             holder.eulerAngles.x = .pi / 2
             holder.simdScale = Vector(repeating: unit)
             func add(_ geometry: SCNGeometry, y: Float, color: UIColor) -> SCNNode {
@@ -123,18 +158,40 @@ final class ArmRig {
                 return part
             }
             let gold = UIColor(red: 1.0, green: 0.79, blue: 0.43, alpha: 1)
-            _ = add(SCNTorus(ringRadius: 0.018, pipeRadius: 0.0016), y: 0.027, color: gold)
-            _ = add(SCNCylinder(radius: 0.0145, height: 0.004), y: -0.023, color: gold)
-            juice = add(SCNCylinder(radius: 0.014, height: 0.038), y: -0.002, color: .systemPink)
-            let wall = add(SCNCone(topRadius: 0.018, bottomRadius: 0.014, height: 0.050), y: 0.002, color: .white)
-            wall.opacity = 0.24
-            wall.geometry?.firstMaterial?.writesToDepthBuffer = false
-            wall.renderingOrder = 20
+            let amber = UIColor(red: 0.98, green: 0.47, blue: 0.08, alpha: 1)
+            if sign < 0 {
+                _ = add(SCNTorus(ringRadius: 0.018, pipeRadius: 0.0016), y: 0.027, color: gold)
+                _ = add(SCNCylinder(radius: 0.0145, height: 0.004), y: -0.023, color: gold)
+                juice = add(SCNCylinder(radius: 0.014, height: 0.038), y: -0.002, color: amber)
+                let wall = add(SCNCone(topRadius: 0.018, bottomRadius: 0.014, height: 0.050), y: 0.002, color: .white)
+                wall.opacity = 0.24
+                wall.geometry?.firstMaterial?.writesToDepthBuffer = false
+                wall.renderingOrder = 20
+            } else {
+                let rum = UIColor(red: 0.39, green: 0.13, blue: 0.07, alpha: 1)
+                let paper = UIColor(red: 1, green: 0.88, blue: 0.65, alpha: 1)
+                let red = UIColor(red: 0.54, green: 0.09, blue: 0.14, alpha: 1)
+                func band(_ radius: CGFloat, _ height: CGFloat, _ center: Float, _ color: UIColor) {
+                    _ = add(SCNCylinder(radius: radius, height: height), y: center, color: color)
+                }
+                band(0.0195, 0.005, -0.0495, gold)
+                band(0.019, 0.089, -0.0025, rum)
+                band(0.0196, 0.050, -0.002, paper)
+                band(0.0199, 0.030, -0.003, red)
+                band(0.020, 0.003, -0.0195, gold)
+                band(0.020, 0.003, 0.0135, gold)
+                _ = add(SCNCone(topRadius: 0.009, bottomRadius: 0.019, height: 0.024), y: 0.054, color: rum)
+                band(0.009, 0.046, 0.089, rum)
+                band(0.0096, 0.017, 0.0925, red)
+                band(0.011, 0.005, 0.1095, gold)
+                stream = add(SCNCone(topRadius: 0.0023, bottomRadius: 0.003, height: 1), y: 0, color: amber)
+                stream?.isHidden = true
+            }
             glass = holder
             hand.addChildNode(holder)
         }
         glass?.isHidden = false
-        glass?.opacity = CGFloat(cue.prop)
+        glass?.opacity = CGFloat(visibility)
         juice?.scale.y = Float(cue.fill)
         juice?.position.y = -0.021 + Float(cue.fill) * 0.019
     }
@@ -174,8 +231,14 @@ final class ArmRig {
             target = simd_slerp(target, goal, Float(pose.hug))
             if !left {
                 let cheers = simd_slerp(Self.cheers[k], Self.drink[k], Float(pose.table.sip))
-                let lift = simd_slerp(Self.pickup[k], cheers, Float(pose.table.raise))
+                let cup = simd_slerp(cheers, Self.carry[k], Float(pose.table.carry))
+                let lift = simd_slerp(Self.pickup[k], cup, Float(pose.table.raise))
                 target = simd_slerp(target, lift, Float(pose.table.hand))
+            } else if pose.table.bottle > 0 {
+                let bottle = simd_slerp(Self.upright[k], Self.tip[k], Float(pose.table.tilt))
+                let lift = simd_slerp(Self.pickup[k], bottle, Float(pose.table.bottleLift)).vector
+                let mirrored = simd_quatf(ix: lift.x, iy: -lift.y, iz: -lift.z, r: lift.w)
+                target = simd_slerp(target, mirrored, Float(pose.table.bottle))
             }
             joint.simdOrientation = target.normalized
         }
