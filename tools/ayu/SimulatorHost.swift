@@ -11,6 +11,15 @@ struct SimulatorHost: App {
     @State private var apiKey = ""
     @State private var autoRead = false
 
+    init() {
+        for bottle in [true, false] {
+            guard let prop = ArmRig.loadVessel(bottle: bottle) else { fatalError("Missing or unreadable USDZ prop") }
+            let bounds = prop.boundingBox
+            let lip = prop.position.y + bounds.1.y * prop.scale.y
+            precondition(abs(lip - (bottle ? 0.112 : 0.027)) < 0.0001)
+        }
+    }
+
     var body: some Scene {
         WindowGroup {
             if CommandLine.arguments.contains("--settings") {
@@ -41,7 +50,7 @@ struct HostView: UIViewControllerRepresentable {
 }
 
 // Test-only background. A full-screen opaque panel would hide these rows.
-// No Telegram messages, account credentials or model assets are used here.
+// No Telegram messages, account credentials or private model assets are used here.
 private struct BackgroundList: View {
     private let names = ["Избранное", "Команда", "Поездка", "Книжный клуб", "Музыка", "Проекты", "Заметки", "Встречи", "Семья", "Спорт", "Друзья", "Фотографии"]
     private let icons = ["bookmark.fill", "person.3.fill", "airplane", "book.fill", "headphones", "folder.fill", "pencil", "calendar", "house.fill", "figure.walk", "person.2", "photo"]
